@@ -2,12 +2,38 @@ import os
 import tempfile
 import tkinter as tk
 import unittest
+from concurrent.futures import Future
 from unittest.mock import patch
 
 from clawslip.desktop import App
 
 
 class DesktopTests(unittest.TestCase):
+    @patch("clawslip.desktop.discover", return_value={})
+    @patch(
+        "clawslip.desktop.service.load",
+        return_value={"device": "preview", "protocol": "a5"},
+    )
+    def test_scan_and_connect(self, _load, _devices):
+        root = tk.Tk()
+        root.withdraw()
+        app = App(root)
+        self.addCleanup(app.close)
+        key = "bt:001122334455"
+        found, connected = Future(), Future()
+        found.set_result({key: "蓝牙 · Paperang · 未配对"})
+        connected.set_result(
+            {"status": "connected", "protocol": "gen2", "firmware": "gen2"}
+        )
+        with patch.object(app.pool, "submit", side_effect=[found, connected]) as submit:
+            app.scan()
+            self.assertEqual(app.config()["device"], "preview")
+            app.device.current(1)
+            app.select_device()
+            app.probe()
+            self.assertEqual(submit.call_args.args[1:], (key, "auto"))
+            self.assertEqual(app.config(), {"device": key, "protocol": "gen2"})
+
     @patch("clawslip.desktop.discover", return_value={})
     def test_preview(self, _devices):
         with (

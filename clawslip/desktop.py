@@ -8,7 +8,7 @@ from tkinter import filedialog, ttk
 from PIL import Image, ImageTk
 
 from clawslip import service
-from clawslip.devices import discover
+from clawslip.devices import discover, scan
 from clawslip.orca import Monitor
 from clawslip.protocol import PROTOCOLS
 from clawslip.slip import BRAND, TYPES, render
@@ -20,6 +20,7 @@ LIGHT = "#F0F3F6"
 CREAM = "#FFF6E5"
 WHITE = "#FFFFFF"
 PREVIEW = "仅预览 · 不连接打印机"
+AUTO = "自动识别"
 
 
 def font(size=15, bold=False):
@@ -58,11 +59,12 @@ class App:
         self.canvas.place(x=0, y=84, width=460, height=474)
         tk.Label(self.right, image=self.studio, bg=CREAM).place(x=178, y=595)
         self.label(34, 103, "打印机", 16, True)
-        self.button(384, 97, 72, "刷新", self.refresh)
+        self.search = self.button(248, 97, 122, "扫描蓝牙", self.scan)
+        self.reload = self.button(384, 97, 72, "刷新", self.refresh)
         self.device = self.combo(34, 139, 422, (), editable=True)
-        self.protocol = self.combo(34, 184, 126, PROTOCOLS)
-        self.button(172, 184, 132, "测试连接", self.probe)
-        self.button(316, 184, 140, "保存为默认", self.save)
+        self.protocol = self.combo(34, 184, 126, [AUTO, *PROTOCOLS])
+        self.connect = self.button(172, 184, 132, "连接", self.probe)
+        self.persist = self.button(316, 184, 140, "保存为默认", self.save)
         self.label(34, 247, "小票内容", 16, True)
         self.kind = self.combo(34, 282, 160, list(TYPES.values()))
         self.kind.current(0)
@@ -101,12 +103,12 @@ class App:
         self.status = self.label(34, 580, "", 14, False, MUTED)
         self.status.configure(wraplength=420, justify="left", anchor="nw")
         self.status.place_configure(width=422, height=66)
-        self.device.bind("<<ComboboxSelected>>", self.update_action)
-        self.device.bind("<KeyRelease>", self.update_action)
+        self.device.bind("<<ComboboxSelected>>", self.select_device)
+        self.device.bind("<KeyRelease>", self.select_device)
         root.protocol("WM_DELETE_WINDOW", self.close)
         try:
             conf = service.load()
-            self.protocol.set(conf["protocol"])
+            self.protocol.set(AUTO if conf["device"] == "preview" else conf["protocol"])
             self.device.set(conf["device"] if conf["device"] != "preview" else PREVIEW)
             self.refresh()
         except service.ERRORS as exc:
@@ -163,9 +165,17 @@ class App:
             text="保存预览" if self.device.get() == PREVIEW else "打印一张"
         )
 
-    def refresh(self):
+    def select_device(self, *_):
+        self.protocol.set(AUTO)
+        self.update_action()
+
+    def scan(self):
+        self.start(scan)
+
+    def refresh(self, found=None):
         try:
-            found = discover()
+            if found is None:
+                found = discover()
             options = [PREVIEW] + [f"{k}   {v}" for k, v in found.items()]
             self.device.configure(values=options)
             for option in options:
@@ -173,19 +183,24 @@ class App:
                     self.device.set(option)
             self.update_action()
             self.report(
-                f"发现 {len(found)} 台候选设备，请确认型号后测试连接。"
+                f"找到 {len(found)} 个连接选项，请从列表选择打印机，然后点「连接」。"
                 if found
-                else "未发现 P1。请连接 USB 数据线或在 Windows 中配对蓝牙后刷新。"
+                else "请打开喵喵机，点「扫描蓝牙」或连接 USB 数据线后刷新。"
             )
         except service.ERRORS as exc:
             self.report(str(exc), True)
 
-    def config(self):
+    def target(self):
         text = self.device.get().strip()
-        return service.settings(
-            "preview" if text == PREVIEW else text.partition(" ")[0],
-            self.protocol.get(),
-        )
+        return "preview" if text == PREVIEW else text.partition(" ")[0]
+
+    def config(self):
+        target = self.target()
+        if target == "preview":
+            return service.settings()
+        if self.protocol.get() == AUTO:
+            raise ValueError("请先点「连接」识别打印协议。")
+        return service.settings(target, self.protocol.get())
 
     def save(self):
         try:
@@ -243,33 +258,51 @@ class App:
             self.report(str(exc), True)
 
     def probe(self):
-        try:
-            self.start(service.execute, self.config())
-        except service.ERRORS as exc:
-            self.report(str(exc), True)
+        protocol = self.protocol.get()
+        self.start(
+            service.connect, self.target(), "auto" if protocol == AUTO else protocol
+        )
+
+    def set_busy(self, busy):
+        self.busy = busy
+        for widget in (
+            self.send,
+            self.search,
+            self.reload,
+            self.connect,
+            self.persist,
+            self.device,
+        ):
+            widget.configure(state="disabled" if busy else "normal")
+        self.protocol.configure(state="disabled" if busy else "readonly")
 
     def start(self, operation, *args):
         if self.busy:
             return
-        self.busy = True
-        self.send.configure(state="disabled")
-        self.report("正在处理，请稍候…")
+        self.set_busy(True)
+        self.report(
+            "正在搜索附近的蓝牙打印机，约需 7 秒…"
+            if operation is scan
+            else "正在处理，请稍候…"
+        )
         self.finish(self.pool.submit(operation, *args))
 
     def finish(self, future):
         if not future.done():
             self.root.after(100, self.finish, future)
             return
-        self.busy = False
-        self.send.configure(state="normal")
+        self.set_busy(False)
         if future.exception():
             self.report(f"{future.exception()}。请检查设备，避免重复发送。", True)
             return
         result = future.result()
-        if result["status"] == "preview":
+        if "status" not in result:
+            self.refresh(result)
+        elif result["status"] == "preview":
             self.report("仅保存预览  " + result["path"])
         elif result["status"] == "connected":
-            self.report("已连接  " + result["firmware"])
+            self.protocol.set(result["protocol"])
+            self.report(f"连接成功 · {result['firmware']}。可试印或保存为默认设备。")
         else:
             self.report("设备已应答，请检查出纸。")
 
