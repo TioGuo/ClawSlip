@@ -42,7 +42,11 @@ def lines(text, face, width, limit):
                 row += "…"
                 break
             tail = re.search(r"[a-zA-Z0-9_-]+$", row)
-            if tail and tail.start() and ch.isascii() and ch.isalnum():
+            if ch in "。，！？、；：）》」】" and len(row) > 1:
+                # Move the last character with its punctuation to the next line.
+                result.append(row[:-1].rstrip())
+                row = row[-1]
+            elif tail and tail.start() and ch.isascii() and ch.isalnum():
                 result.append(row[: tail.start()].rstrip())
                 row = tail.group()
             else:

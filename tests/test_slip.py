@@ -7,6 +7,10 @@ from clawslip.slip import TYPES, font, lines, raster, render
 
 
 class SlipTests(unittest.TestCase):
+    def test_punctuation_stays_with_last_character(self):
+        rows = lines("发布包已生成，全部测试通过。", font(26), 352, 5)
+        self.assertEqual(rows[-1], "过。")
+
     def test_reverse_rotates_entire_raster(self):
         now = datetime(2026, 12, 27, 9, 30)
         normal = render("note", "方向测试", now=now)
