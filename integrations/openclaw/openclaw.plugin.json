@@ -1,0 +1,13 @@
+{
+  "id": "clawslip",
+  "name": "ClawSlip",
+  "description": "Print short Paperang P1 notifications when an agent run ends.",
+  "contracts": { "conversationAccess": ["read"] },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "executable": { "type": "string", "description": "Absolute path to clawslip.exe" }
+    }
+  }
+}
