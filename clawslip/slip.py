@@ -8,6 +8,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 BRAND = Path(__file__).resolve().parents[1] / "assets/brand/clawslip"
 WIDTH = 384
+ORIENTATIONS = ("normal", "reverse")
 TYPES = {
     "done": "任务完成",
     "approval": "等待审批",
@@ -53,7 +54,9 @@ def lines(text, face, width, limit):
     return result
 
 
-def render(kind, message, agent="Agent", now=None):
+def render(kind, message, agent="Agent", now=None, *, orientation="normal"):
+    if orientation not in ORIENTATIONS:
+        raise ValueError("未知打印方向")
     if kind not in TYPES or not isinstance(message, str) or not message.strip():
         raise ValueError("请选择事件并填写小票内容")
     if not isinstance(agent, str) or not agent.strip():
@@ -82,7 +85,10 @@ def render(kind, message, agent="Agent", now=None):
         font(17),
         anchor="rm",
     )
-    return paper.point(lambda value: 255 if value >= 155 else 0, mode="1")
+    mono = paper.point(lambda value: 255 if value >= 155 else 0, mode="1")
+    if orientation == "reverse":
+        return mono.transpose(Image.Transpose.ROTATE_180)
+    return mono
 
 
 def raster(paper):

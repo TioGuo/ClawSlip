@@ -54,7 +54,29 @@ class App:
         self.right = tk.Frame(root, bg=CREAM)
         self.right.place(x=490, y=0, width=460, height=660)
         self.label(38, 35, "打印预览", 19, True, parent=self.right)
-        self.label(313, 39, "P1   /   384 点", 14, True, MUTED, self.right)
+        self.label(134, 40, "P1  /  384 点", 14, True, MUTED, self.right)
+        self.orientation = tk.StringVar(value="normal")
+        for x, title, value, width in (
+            (243, "正向", "normal", 72),
+            (316, "反向 180°", "reverse", 106),
+        ):
+            tk.Radiobutton(
+                self.right,
+                text=title,
+                value=value,
+                variable=self.orientation,
+                indicatoron=False,
+                relief="flat",
+                offrelief="flat",
+                borderwidth=0,
+                bg=WHITE,
+                fg=INK,
+                selectcolor="#FFD3BF",
+                activebackground="#FFE0D0",
+                font=font(14, True),
+                cursor="hand2",
+                command=self.preview,
+            ).place(x=x, y=30, width=width, height=36)
         self.canvas = tk.Canvas(self.right, bg=CREAM, highlightthickness=0)
         self.canvas.place(x=0, y=84, width=460, height=474)
         tk.Label(self.right, image=self.studio, bg=CREAM).place(x=178, y=595)
@@ -108,6 +130,7 @@ class App:
         root.protocol("WM_DELETE_WINDOW", self.close)
         try:
             conf = service.load()
+            self.orientation.set(conf.get("orientation", "normal"))
             self.protocol.set(AUTO if conf["device"] == "preview" else conf["protocol"])
             self.device.set(conf["device"] if conf["device"] != "preview" else PREVIEW)
             self.refresh()
@@ -197,10 +220,10 @@ class App:
     def config(self):
         target = self.target()
         if target == "preview":
-            return service.settings()
+            return service.settings(orientation=self.orientation.get())
         if self.protocol.get() == AUTO:
             raise ValueError("请先点「连接」识别打印协议。")
-        return service.settings(target, self.protocol.get())
+        return service.settings(target, self.protocol.get(), self.orientation.get())
 
     def save(self):
         try:
@@ -224,7 +247,7 @@ class App:
     def preview(self, *_):
         self.canvas.delete("all")
         try:
-            paper = render(*self.content())
+            paper = render(*self.content(), orientation=self.orientation.get())
         except service.ERRORS as exc:
             self.canvas.create_text(230, 218, text=str(exc), fill=RED, font=font())
             return
@@ -246,7 +269,9 @@ class App:
         )
         if filename:
             try:
-                service.submit(*self.content(), output=filename)
+                service.submit(
+                    *self.content(), output=filename, orientation=self.orientation.get()
+                )
                 self.report("已导出 " + Path(filename).name)
             except service.ERRORS as exc:
                 self.report(str(exc), True)

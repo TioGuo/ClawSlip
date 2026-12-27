@@ -6,7 +6,7 @@ from clawslip import service
 from clawslip.devices import discover, scan
 from clawslip.orca import watch
 from clawslip.protocol import PROTOCOLS
-from clawslip.slip import TYPES
+from clawslip.slip import ORIENTATIONS, TYPES
 
 
 def parser():
@@ -30,6 +30,10 @@ def parser():
     send.add_argument("message")
     send.add_argument("--agent", default="Agent")
     hook = sub.add_parser("event", help="从标准输入读取一条 UTF-8 JSON 事件")
+    for command in (config, send, hook):
+        command.add_argument(
+            "--orientation", choices=ORIENTATIONS, help="normal 正向，reverse 旋转 180°"
+        )
     for command in (send, hook):
         command.add_argument("--preview", metavar="FILE.png", help="仅保存预览")
     return app
@@ -49,7 +53,7 @@ def run(args):
     if args.action == "probe":
         return service.execute(service.load())
     if args.action == "config":
-        return service.save(args.device, args.protocol)
+        return service.save(args.device, args.protocol, args.orientation)
     if args.action == "event":
         raw = sys.stdin.buffer.read(8193)
         if len(raw) > 8192:
@@ -62,9 +66,15 @@ def run(args):
         ):
             raise ValueError("事件需要 kind、message，可选 agent")
         return service.submit(
-            obj["kind"], obj["message"], obj.get("agent", "Agent"), args.preview
+            obj["kind"],
+            obj["message"],
+            obj.get("agent", "Agent"),
+            args.preview,
+            orientation=args.orientation,
         )
-    return service.submit(args.kind, args.message, args.agent, args.preview)
+    return service.submit(
+        args.kind, args.message, args.agent, args.preview, orientation=args.orientation
+    )
 
 
 def main():

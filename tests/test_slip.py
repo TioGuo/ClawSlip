@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime
 
 from PIL import Image
 
@@ -6,6 +7,16 @@ from clawslip.slip import TYPES, font, lines, raster, render
 
 
 class SlipTests(unittest.TestCase):
+    def test_reverse_rotates_entire_raster(self):
+        now = datetime(2026, 12, 27, 9, 30)
+        normal = render("note", "方向测试", now=now)
+        reverse = render("note", "方向测试", now=now, orientation="reverse")
+        self.assertEqual(reverse.size, normal.size)
+        self.assertEqual(
+            raster(reverse), raster(normal.transpose(Image.Transpose.ROTATE_180))
+        )
+        self.assertNotEqual(raster(normal), raster(reverse))
+
     def test_slips(self):
         for kind in TYPES:
             image = render(kind, "请确认是否部署到生产环境？", "Orca")

@@ -33,7 +33,10 @@ class CLITests(unittest.TestCase):
         self.assertEqual(self.command("connect", device)["protocol"], "a5")
         self.assertEqual(self.command("status")["device"], "preview")
         self.assertTrue(self.command("connect", device, "--save")["saved"])
-        self.assertEqual(self.command("status"), {"device": device, "protocol": "gen2"})
+        self.assertEqual(
+            self.command("status"),
+            {"device": device, "protocol": "gen2", "orientation": "normal"},
+        )
         self.assertEqual(transport.call_count, 3)
         session.return_value.print_slip.assert_not_called()
 
@@ -74,3 +77,24 @@ class CLITests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             self.command("event")
+
+    @patch("clawslip.service.render")
+    def test_orientation_override(self, render):
+        (self.output.parent / "config.json").write_text(
+            '{"device":"preview","protocol":"a5"}'
+        )
+        self.assertEqual(self.command("status")["orientation"], "normal")
+        self.command("config", "preview", "--orientation", "reverse")
+        self.command("send", "done", "完成")
+        self.assertEqual(render.call_args.kwargs["orientation"], "reverse")
+        self.command(
+            "send",
+            "note",
+            "提醒",
+            "--orientation",
+            "normal",
+            "--preview",
+            str(self.output),
+        )
+        self.assertEqual(render.call_args.kwargs["orientation"], "normal")
+        self.assertEqual(self.command("status")["orientation"], "reverse")

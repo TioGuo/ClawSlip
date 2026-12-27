@@ -32,7 +32,10 @@ class DesktopTests(unittest.TestCase):
             app.select_device()
             app.probe()
             self.assertEqual(submit.call_args.args[1:], (key, "auto"))
-            self.assertEqual(app.config(), {"device": key, "protocol": "gen2"})
+            self.assertEqual(
+                app.config(),
+                {"device": key, "protocol": "gen2", "orientation": "normal"},
+            )
 
     @patch("clawslip.desktop.discover", return_value={})
     def test_preview(self, _devices):
@@ -50,5 +53,8 @@ class DesktopTests(unittest.TestCase):
             self.assertEqual(app.photo.width(), 384)
             self.assertEqual(app.content()[:1], ("approval",))
             self.assertEqual(app.config()["device"], "preview")
+            app.orientation.set("reverse")
+            app.preview()
+            self.assertEqual(app.config()["orientation"], "reverse")
             app.save()
             self.assertIn("已保存", app.status.cget("text"))
