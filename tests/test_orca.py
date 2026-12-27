@@ -1,3 +1,4 @@
+import json
 import unittest
 from unittest.mock import patch
 
@@ -19,7 +20,7 @@ class OrcaTests(unittest.TestCase):
             "done",
             "done",
         ]:
-            snapshot.return_value = {"session": state}
+            snapshot.return_value = {("one", "session"): (state, "one")}
             list(monitor.poll())
         self.assertEqual(
             [r.args[0] for r in submit.call_args_list], ["waiting", "done"]
@@ -29,8 +30,45 @@ class OrcaTests(unittest.TestCase):
     @patch("clawslip.orca.snapshot")
     def test_no_replay(self, snapshot, _submit):
         monitor = Monitor(".")
-        snapshot.side_effect = [{"id": "working"}, {"id": "done"}, {"id": "done"}]
+        snapshot.side_effect = [
+            {("one", "id"): (state, "one")} for state in ("working", "done", "done")
+        ]
         list(monitor.poll())
         with self.assertRaises(TimeoutError):
             list(monitor.poll())
         self.assertEqual(list(monitor.poll()), [])
+
+    @patch.dict("os.environ", ORCA_CLI_COMMAND="orca.exe")
+    @patch("clawslip.orca.submit")
+    @patch("clawslip.orca.subprocess.run")
+    def test_auto_dynamic_workspaces(self, command, submit):
+        monitor = Monitor()
+        command.return_value.returncode = 0
+        first = {
+            "orcaSessionId": "x",
+            "worktreeId": "A",
+            "repo": "Alpha",
+            "workspace": "master",
+            "state": "working",
+            "hostId": "local",
+            "lastAssistantMessage": "sensitive",
+        }
+        second = dict(first, worktreeId="B", repo="", workspace="Beta")
+        remote = dict(first, worktreeId="C", hostId="ssh")
+
+        def poll(*rows):
+            command.return_value.stdout = json.dumps({"result": {"agents": rows}})
+            list(monitor.poll())
+
+        poll(first, remote)
+        poll(first, second, dict(remote, state="done"))
+        submit.assert_not_called()
+        self.assertEqual(monitor.workspace_count, 2)
+        poll(dict(first, state="done"), dict(second, state="waiting"))
+        self.assertEqual(
+            [call.args[0] for call in submit.call_args_list], ["done", "waiting"]
+        )
+        self.assertIn("Alpha", submit.call_args_list[0].args[1])
+        self.assertIn("Beta", submit.call_args_list[1].args[1])
+        self.assertNotIn("sensitive", str(submit.call_args_list))
+        self.assertNotIn("--worktree", command.call_args.args[0])

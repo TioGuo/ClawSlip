@@ -19,8 +19,10 @@ def parser():
     connect.add_argument("--protocol", choices=("auto", *PROTOCOLS), default="auto")
     connect.add_argument("--save", action="store_true", help="仅连接成功时设为默认")
     sub.add_parser("status", help="查看配置，不访问打印机")
-    monitor = sub.add_parser("watch-orca", help="监听一个 Orca 工作区")
-    monitor.add_argument("folder", nargs="?", default=".")
+    monitor = sub.add_parser("watch-orca", help="监听 Orca 工作区")
+    target = monitor.add_mutually_exclusive_group()
+    target.add_argument("folder", nargs="?", default=".")
+    target.add_argument("--auto", action="store_true", help="自动识别全部本机工作区")
     sub.add_parser("probe", help="仅建立连接，不打印")
     config = sub.add_parser("config", help="保存设备与协议")
     config.add_argument("device", help="preview 或 devices 列出的设备 ID")
@@ -41,7 +43,7 @@ def parser():
 
 def run(args):
     if args.action == "watch-orca":
-        return watch(args.folder)
+        return watch(None if args.auto else args.folder)
     if args.action == "devices":
         return {"devices": discover()}
     if args.action == "scan":

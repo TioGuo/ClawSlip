@@ -1,4 +1,4 @@
-"""Observe status transitions in one explicitly selected local workspace."""
+"""Observe Orca transitions in one folder or across local workspaces."""
 
 import json
 import os
@@ -12,24 +12,18 @@ from .service import submit
 STATES = {"working", "waiting", "blocked", "done"}
 
 
-def snapshot(folder):
+def snapshot(folder=None):
     cli = os.environ.get("ORCA_CLI_COMMAND") or shutil.which(
         "orca.exe", path=os.environ["PATH"]
     )
     if not cli:
         raise OSError("未找到 Orca CLI")
+    args = [cli, "agent", "list", "--environment", "local", "--json"]
+    if folder is not None:
+        args.extend(["--worktree", "path:" + str(Path(folder).resolve())])
     try:
         result = subprocess.run(
-            [
-                cli,
-                "agent",
-                "list",
-                "--environment",
-                "local",
-                "--worktree",
-                "path:" + str(Path(folder).resolve()),
-                "--json",
-            ],
+            args,
             check=False,
             capture_output=True,
             timeout=12,
@@ -39,36 +33,51 @@ def snapshot(folder):
         raise TimeoutError("Orca 查询超时") from exc
     if result.returncode:
         raise OSError("Orca 查询失败，请确认工作区已打开且路径唯一")
-    agents = json.loads(result.stdout).get("result", {}).get("agents")
+    payload = json.loads(result.stdout).get("result", {})
+    if payload.get("truncated"):
+        raise OSError("Orca 会话列表不完整，请指定单个工作区")
+    agents = payload.get("agents")
     if not isinstance(agents, list):
         raise TypeError("Orca 没有返回任务列表")
-    return {
-        a["orcaSessionId"]: a["state"]
-        for a in agents
-        if a.get("orcaSessionId") and a.get("state") in STATES
-    }
+    sessions = {}
+    for agent in agents:
+        workspace = agent.get("worktreeId")
+        session = agent.get("orcaSessionId")
+        state = agent.get("state")
+        if not session or state not in STATES:
+            continue
+        if folder is None and (agent.get("hostId") != "local" or not workspace):
+            continue
+        name = agent.get("workspace") or ""
+        repo = agent.get("repo") or ""
+        if folder is not None:
+            name = Path(folder).name
+        elif repo and name not in ("", "main", "master", repo):
+            name = f"{repo} / {name}"
+        else:
+            name = repo or name
+        sessions[workspace, session] = (state, (name or "Orca")[:32])
+    return sessions
 
 
 class Monitor:
-    def __init__(self, folder):
-        self.folder = Path(folder).resolve()
+    def __init__(self, folder=None):
+        self.folder = Path(folder).resolve() if folder is not None else None
         self.previous = {}
+        self.workspace_count = 0
 
     def poll(self):
         current = snapshot(self.folder)
         previous, self.previous = self.previous, current
-        for key, state in current.items():
-            old = previous.get(key)
+        self.workspace_count = len({key[0] for key in current})
+        for key, (state, name) in current.items():
+            old = previous.get(key, (None, ""))[0]
             if old is None or old == state:
                 continue
             if state == "done":
-                yield submit(
-                    "done", f"{self.folder.name} 本轮已结束，请查看结果。", "Orca"
-                )
+                yield submit("done", f"{name} 本轮已结束，请查看结果。", "Orca")
             elif state in ("blocked", "waiting") and old not in ("blocked", "waiting"):
-                yield submit(
-                    "waiting", f"{self.folder.name} 需要你处理，请返回会话。", "Orca"
-                )
+                yield submit("waiting", f"{name} 需要你处理，请返回会话。", "Orca")
 
 
 def watch(folder):
