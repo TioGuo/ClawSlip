@@ -31,6 +31,7 @@ USB 使用系统 usbprint.sys 双向接口，筛选 VID 4348、PID 5584。该标
 | `send KIND MESSAGE --agent NAME` | 一条事件。kind 取 done、approval、question、error、note 或通用 waiting |
 | `event` | 从标准输入读取单个不超过 8 KiB 的 UTF-8 JSON 对象，读到 EOF |
 | `watch-orca FOLDER` | 监听指定工作区，按 Ctrl+C 结束。省略目录则用当前目录 |
+| `watch-orca --auto` | 自动识别全部本机 Orca 工作区，不能同时指定目录 |
 
 `config`、`send` 和 `event` 支持 `--orientation normal` 或 `--orientation reverse`。前者为正向，后者旋转 180°。通过 config 保存方向，send 和 event 只覆盖当次方向。切换设备时会保留原方向，旧配置默认正向。
 
@@ -56,15 +57,30 @@ USB 使用系统 usbprint.sys 双向接口，筛选 VID 4348、PID 5584。该标
 
 ## Skill
 
+在客户端顶部点 **复制安装提示词**，将内容粘贴给能在本机执行安装的 Agent。提示词要求优先复用已安装组件，缺少文件时从 [GitHub Releases](https://github.com/TioGuo/ClawSlip/releases/latest) 下载同版本 Windows ZIP 和 SHA-256 校验文件，校验通过再安装。最后用一张临时 PNG 验证。复制操作不会发送消息、改动设置或打印。
+
 把便携包所在目录加入运行 Agent 的进程 PATH。用 `clawslip.exe status` 确认 Agent 可访问。将整个 `skills/clawslip` 文件夹复制到宿主扫描的技能目录，例如 Codex 的 `~/.codex/skills/clawslip` 或 OpenClaw 工作区的 `skills/clawslip`。重新加载技能或开启新会话。
 
 在任务指令里说明「用 ClawSlip 在需要审批、提问和报错时各打印一次简短摘要，任务完成时再打一张」。Skill 由 Agent 调用，无法拦截宿主在 Agent 暂停后才触发的审批弹窗。接入原生事件时，可让宿主通过 event 传入明确的 kind。纸质提醒不会改变审批状态。
 
 ## Orca
 
-确保 Orca 已运行，本机可通过 ORCA_CLI_COMMAND 或 PATH 找到 orca.exe。在桌面点「监听 Orca 工作区」选择一个已打开的本地工作区，或使用 watch-orca。关闭窗口或停止监听即停止轮询。只运行一个监听实例。
+确保 Orca 已运行，本机可通过 ORCA_CLI_COMMAND 或 PATH 找到 orca.exe。先确认已保存的默认设备和方向。首次使用保持仅预览，自动提醒写入 latest.png。
 
-每隔约 5 秒查询一次本地 agent list。首次见到会话时只记录状态，后续进入 done 打印本轮结束，进入 blocked 或 waiting 打印等待处理。工作区名会出现在纸上，不使用会话正文。两次查询间的短暂状态可能漏报；临时会话、缺少 ID 的会话或监听中断期间的事件不会补打。若需明确区分成功、失败、审批与提问，使用 Skill 或事件接口取代轮询。
+| 监听范围 | 桌面端 | 命令行 |
+| --- | --- | --- |
+| 全部本机工作区 | 保持「自动识别全部本机工作区」，点「开始监听」 | `clawslip.exe watch-orca --auto` |
+| 单个目录 | 选「选择单个工作区…」，选定目录后开始监听 | `clawslip.exe watch-orca "项目目录"` |
+
+自动模式按本地会话所属的工作区计数，包含仍被 Orca 列出的已结束会话。没有可识别会话的空工作区、远程主机和缺少身份信息的会话不计入。切换项目时无需重新选择目录。要缩小范围，先停止监听再选择单个目录。避免同时运行桌面和命令行监听。
+
+### 后台运行
+
+点「后台运行」或关闭窗口后，程序保留在 Windows 通知区域，已启用的监听继续工作。单击图标或再次打开快捷方式恢复窗口。右键可开始或停止监听，选「退出 ClawSlip」可完全关闭。托盘不可用时程序会提示，关闭窗口将退出。程序不会自动加入开机启动，完全退出后下次需要手动开启监听。
+
+桌面端在 Orca 查询失败时每 15 秒重试。打印或保存预览失败时停止监听，托盘提示会更新。检查设备和设置后可重新开始。停止监听时，已开始的打印任务仍可能完成。
+
+每隔约 5 秒查询一次本地 agent list。首次见到会话时只记录状态，后续进入 done 打印本轮结束，进入 blocked 或 waiting 打印等待处理。小票使用项目或工作区名，不包含会话正文。两次查询间的短暂状态可能漏报。断开后恢复时根据上次和当前状态判断，不重放中间事件。若需明确区分成功、失败、审批与提问，使用 Skill 或事件接口取代轮询。
 
 ## OpenClaw
 
