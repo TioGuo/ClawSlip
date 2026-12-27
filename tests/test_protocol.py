@@ -43,6 +43,7 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(writes[-4][9:21].hex(), "0100c803013000000000c003")
         self.assertEqual(writes[-3][9:11], u16(2))
         self.assertEqual(writes[-3][21:-5], b"\xff" * 48)
+        self.assertEqual(writes[-1], a5(0x516, u16(160)))
 
     def test_out_of_paper(self):
         self.link.read.return_value = (
@@ -73,6 +74,9 @@ class ProtocolTests(unittest.TestCase):
                     "0218000400219576351cdf442103",
                 )
             session.print_slip(self.image)
+            self.assertEqual(
+                self.link.write.call_args.args[0], legacy(26, u16(160), seed)
+            )
             self.assertEqual(
                 self.link.write.call_args_list[-2].args[0],
                 legacy(0, b"\xff" * 1008, seed),

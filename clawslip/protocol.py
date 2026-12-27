@@ -8,6 +8,8 @@ from .slip import raster
 
 SEED = 0x35769521
 PROTOCOLS = ("a5", "gen1", "gen2")
+# Leave about 20 mm between the last row and the cutter on 200 dpi P1 printers.
+TEAR_OFF_DOTS = 160
 
 
 def u16(number):
@@ -123,7 +125,7 @@ class Session:
             for i in range(0, len(bitmap), 1008):
                 self.link.write(legacy(0, bitmap[i : i + 1008], self.seed, i // 1008))
                 time.sleep(0.05)
-            self.request(26, u16(60), timeout=20)
+            self.request(26, u16(TEAR_OFF_DOTS), timeout=20)
             return
         maximum = self.request(0x0114, query=True)
         size = min(960, (int.from_bytes(maximum, "little") - 26) // 48 * 48)
@@ -143,4 +145,4 @@ class Session:
             )
             self.request(0x051B, header + block, timeout=15)
         self.request(0x051A, timeout=30)
-        self.request(0x0516, u16(60))
+        self.request(0x0516, u16(TEAR_OFF_DOTS))
