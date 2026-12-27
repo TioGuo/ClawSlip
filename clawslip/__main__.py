@@ -1,0 +1,69 @@
+import argparse
+import json
+import sys
+
+from clawslip import service
+from clawslip.devices import discover
+from clawslip.protocol import PROTOCOLS
+from clawslip.slip import TYPES
+
+
+def parser():
+    app = argparse.ArgumentParser(prog="clawslip", description="ClawSlip · 小票蟹")
+    sub = app.add_subparsers(dest="action", required=True)
+    sub.add_parser("devices", help="扫描 P1 候选设备")
+    sub.add_parser("status", help="查看配置，不访问打印机")
+    sub.add_parser("probe", help="仅建立连接，不打印")
+    config = sub.add_parser("config", help="保存设备与协议")
+    config.add_argument("device", help="preview 或 devices 列出的设备 ID")
+    config.add_argument("--protocol", choices=PROTOCOLS, default="a5")
+    send = sub.add_parser("send", help="发送事件")
+    send.add_argument("kind", choices=TYPES)
+    send.add_argument("message")
+    send.add_argument("--agent", default="Agent")
+    hook = sub.add_parser("event", help="从标准输入读取一条 UTF-8 JSON 事件")
+    for command in (send, hook):
+        command.add_argument("--preview", metavar="FILE.png", help="仅保存预览")
+    return app
+
+
+def run(args):
+    if args.action == "devices":
+        return {"devices": discover()}
+    if args.action == "status":
+        return service.load()
+    if args.action == "probe":
+        return service.execute(service.load())
+    if args.action == "config":
+        return service.save(args.device, args.protocol)
+    if args.action == "event":
+        raw = sys.stdin.buffer.read(8193)
+        if len(raw) > 8192:
+            raise ValueError("事件超过 8 KiB")
+        obj = json.loads(raw.decode("utf-8-sig"))
+        if (
+            not isinstance(obj, dict)
+            or not {"kind", "message"} <= obj.keys()
+            or obj.keys() - {"kind", "message", "agent"}
+        ):
+            raise ValueError("事件需要 kind、message，可选 agent")
+        return service.submit(
+            obj["kind"], obj["message"], obj.get("agent", "Agent"), args.preview
+        )
+    return service.submit(args.kind, args.message, args.agent, args.preview)
+
+
+def main():
+    args = parser().parse_args()
+    sys.stdout.reconfigure(encoding="utf-8")
+    try:
+        result = run(args)
+    except service.ERRORS as exc:
+        print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False))
+        return 1
+    print(json.dumps(result, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
