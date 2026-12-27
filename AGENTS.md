@@ -57,9 +57,9 @@
 ## 5. 项目专属约定（复制到新项目后按需填写）
 
 ```markdown
-- 技术栈 / 运行环境：
-- 校验与测试命令：
-- 构建与打包命令：
-- 文档目录与发布说明路径：
-- 发版额外步骤（如部署、安装包校验、移动端打包等）：
+- 技术栈 / 运行环境：Windows x64、Python 3.12、Tk、Pillow、pywin32、Node.js 22+
+- 校验与测试命令：python -m unittest discover -s tests、node --test tests/openclaw.test.mjs、ruff check clawslip tests tools
+- 构建与打包命令：python tools/build.py，版本取自 integrations/openclaw/package.json
+- 文档目录与发布说明路径：README.md、docs/setup.md、docs/releases/v<version>.md
+- 发版额外步骤：解压便携包验证桌面端和 CLI，分别注明 P1 USB、蓝牙及 Agent 宿主的实际验证范围。
 ```
