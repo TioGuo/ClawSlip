@@ -3,7 +3,7 @@ import json
 import sys
 
 from clawslip import service
-from clawslip.devices import discover
+from clawslip.devices import discover, scan
 from clawslip.orca import watch
 from clawslip.protocol import PROTOCOLS
 from clawslip.slip import TYPES
@@ -12,7 +12,8 @@ from clawslip.slip import TYPES
 def parser():
     app = argparse.ArgumentParser(prog="clawslip", description="ClawSlip · 小票蟹")
     sub = app.add_subparsers(dest="action", required=True)
-    sub.add_parser("devices", help="扫描 P1 候选设备")
+    sub.add_parser("devices", help="列出 USB 和蓝牙缓存设备")
+    sub.add_parser("scan", help="主动搜索附近的蓝牙打印机并列出 USB 设备")
     sub.add_parser("status", help="查看配置，不访问打印机")
     monitor = sub.add_parser("watch-orca", help="监听一个 Orca 工作区")
     monitor.add_argument("folder", nargs="?", default=".")
@@ -35,6 +36,8 @@ def run(args):
         return watch(args.folder)
     if args.action == "devices":
         return {"devices": discover()}
+    if args.action == "scan":
+        return {"devices": scan()}
     if args.action == "status":
         return service.load()
     if args.action == "probe":

@@ -13,6 +13,8 @@ import pywintypes
 import win32event
 import win32file
 
+from .inquiry import PRINTER, inquiry
+
 USB_GUID = "a5dcbf10-6530-11d2-901f-00c04fb951ed"
 BT_DEVICES = r"SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Devices"
 
@@ -48,11 +50,15 @@ def discover():
                     name = winreg.QueryValueEx(device, "Name")[0]
                 if isinstance(name, bytes):
                     name = name.rstrip(b"\0").decode("utf-8", "replace")
-                if re.search(r"paperang|喵喵|miaomiao|^p1\b", name, re.IGNORECASE):
+                if PRINTER.search(name):
                     found["bt:" + addr.upper()] = "蓝牙 · " + name
             except OSError:
                 continue
     return found
+
+
+def scan():
+    return discover() | inquiry()
 
 
 class USB:
