@@ -8,8 +8,8 @@ from .slip import raster
 
 SEED = 0x35769521
 PROTOCOLS = ("a5", "gen1", "gen2")
-# Leave about 20 mm between the last row and the cutter on 200 dpi P1 printers.
-TEAR_OFF_DOTS = 160
+# Advance about 24 mm past the print head so the footer clears the tear bar.
+TEAR_OFF_DOTS = 192
 
 
 def u16(number):
