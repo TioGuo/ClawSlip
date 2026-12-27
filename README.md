@@ -1,40 +1,84 @@
-# ClawSlip · 小票蟹
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/clawslip/svg/clawslip-horizontal-reverse.svg">
+    <img src="assets/brand/clawslip/svg/clawslip-horizontal.svg" width="410" alt="ClawSlip · 小票蟹">
+  </picture>
+</p>
 
-用 Windows 电脑把 Agent 通知打印到喵喵机 Paperang P1。桌面端、CLI 和 Skill 共用同一台默认打印机。支持任务完成、审批、提问、报错和主动打印。
+<h3 align="center">One reply, one little slip. · 每次回复，一张小票。</h3>
 
-![ClawSlip 桌面端与 384 点小票预览](docs/desktop.png)
+<p align="center">让 Orca、OpenClaw 和你的脚本通过电脑，把任务提醒送到桌边的喵喵机。</p>
 
-**硬件验证进度**　已实现 Windows USBPRINT 与经典蓝牙 RFCOMM，已做模拟设备测试。尚未在真实 P1 上验证两种连接的出纸效果。不同固件使用不同协议。项目由 youtiaostudio 开发，与设备厂商无关联。
+<p align="center">
+  <a href="https://github.com/TioGuo/ClawSlip/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/TioGuo/ClawSlip?style=flat-square&amp;color=FF493E&amp;label=ClawSlip"></a>
+  <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-3578CE?style=flat-square">
+  <img alt="Paperang P1" src="https://img.shields.io/badge/Paperang-P1-0A2038?style=flat-square">
+  <img alt="USB 与蓝牙" src="https://img.shields.io/badge/USB-Bluetooth-2865BC?style=flat-square&amp;logo=bluetooth&amp;logoColor=white">
+  <a href="LICENSE"><img alt="MIT 许可" src="https://img.shields.io/badge/License-MIT-2EA44F?style=flat-square"></a>
+</p>
 
-## 开始使用
+<p align="center">
+  <a href="https://github.com/TioGuo/ClawSlip/releases/latest"><strong>下载 Windows 版</strong></a>　·　<a href="#第一张小票">快速上手</a>　·　<a href="#接入-agent">接入 Agent</a>　·　<a href="docs/setup.md">使用指南</a>　·　<a href="#从源码运行">开发</a>
+</p>
 
-1. 在 [Releases](https://github.com/TioGuo/ClawSlip/releases/latest) 下载 Windows x64 便携 ZIP，完整解压，启动 `ClawSlip-Desktop.exe`。便携版不需要另装 Python。当前可执行文件未签名。
-2. 默认仅预览。选事件、填写来源和内容，右侧显示小票，点「导出 PNG」可保存样张。
-3. 装纸、开机，接 USB 数据线或在 Windows 设置中配对蓝牙。点「刷新」，选择匹配的 P1。先用 `a5` 点「测试连接」，旧固件可分别测试 `gen1`、`gen2`。测试连接不打印。
-4. 连接成功后点「打印一张」。确认文字方向、清晰度和走纸，再点「保存为默认」供 CLI、Skill 和自动提醒使用。选回「仅预览」并保存可暂停后续实打。
+![用 ClawSlip 排版的三张数字样票，依次为提问、审批和任务完成](docs/slips.png)
 
-## 从命令行调用
+离开屏幕去倒杯水，回来时，一张小票告诉你构建已经完成。遇到需要确认的操作，Agent 也可以打出一句问题，等你回到原会话处理。
 
-在解压目录打开 PowerShell。第一条发送示例只保存图片，后两条使用已保存的默认设备。
+## 第一张小票
+
+从 [GitHub Releases](https://github.com/TioGuo/ClawSlip/releases/latest) 下载 Windows x64 便携包，完整解压，双击 **ClawSlip-Desktop.exe**。无需安装 Python。可执行文件暂未签名。
+
+1. **找到打印机**　装好热敏纸并开机。用蓝牙时点「扫描蓝牙」，用 USB 数据线时点「刷新」。从列表选中自己的 Paperang。
+2. **连接**　保留「自动识别」，点「连接」。程序只做协议握手。连接成功后，协议栏会显示识别结果。
+3. **选方向**　面向自己摆放时可用「正向」。打印机反着放时点「反向 180°」，抬头、正文和时间一起旋转。右侧预览即时更新。
+4. **试印并保存**　点「打印一张」。位置合适后，点「保存为默认」，CLI 和 Agent 就会沿用当前设备、协议和方向。
+
+![桌面端的蓝牙扫描、协议选择、方向切换与小票预览](docs/desktop.png)
+
+<sub>上图为客户端截图，使用示例蓝牙地址。顶部三张小票是程序渲染的数字样张。</sub>
+
+> [!TIP]
+> 没有打印机也能用。首次启动默认「仅预览」，点「导出 PNG」就能查看 384 点宽的黑白小票。随时可以选回「仅预览」并保存，暂停后续实打。
+
+## 接入 Agent
+
+| 入口 | 适合的场景 | 触发方式 |
+| --- | --- | --- |
+| [ClawSlip Skill](skills/clawslip/SKILL.md) | 任务完成、审批、提问、报错、主动打印 | Agent 写一两句摘要，调用本机 CLI |
+| [Orca 工作区](docs/setup.md#orca) | 一轮结束或等待人工处理 | 桌面端选择「监听 Orca 工作区」 |
+| [OpenClaw 扩展](docs/setup.md#openclaw) | 完成与失败 | 在本机 Gateway 注册 `agent_end` 回调 |
+| [CLI 与 JSON](docs/setup.md#cli-契约) | 自己的脚本和自动化 | 调用 `send` 或通过标准输入调用 `event` |
+
+Orca 的等待状态无法区分审批和提问，结束状态也不保证任务成功。要打印具体原因，可让 Agent 主动上报。每类事件选一个来源，避免重复出纸。审批和回答始终在原会话完成。
+
+### 在 PowerShell 里试一试
+
+在解压目录执行以下命令。第一条扫描设备，第二条只生成反向样张，第三条使用已保存的默认设置。
 
 ```powershell
-.\clawslip.exe devices
-.\clawslip.exe send question '请选择导出格式。' --agent Orca --preview sample.png
-.\clawslip.exe send approval '请回到会话审批部署。' --agent OpenClaw
-.\clawslip.exe send note '出门带上数据线。' --agent Orca
+.\clawslip.exe scan
+.\clawslip.exe send question '选 PDF 还是 PNG？' --agent Orca --orientation reverse --preview sample.png
+.\clawslip.exe send note '出门记得带数据线。' --agent OpenClaw
 ```
 
-| 接入方式 | 能做什么 |
+也可以运行 `.\clawslip.exe connect 设备ID --save`，把「设备ID」替换成扫描结果中的完整标识。只有连接成功才会保存。详见[命令、配置和故障排查](docs/setup.md)。
+
+## 实机记录
+
+| 项目 | 验证范围 |
 | --- | --- |
-| [Skill](skills/clawslip/SKILL.md) 或 CLI | 由 Agent 指定五种事件和简短摘要。审批、回答保留在原会话 |
-| Orca 工作区监听 | 自动通知本轮结束、等待处理。Orca 状态无法区分审批与提问，也无法证明任务成功 |
-| [OpenClaw 扩展](integrations/openclaw/index.js) | 通过 agent_end 回调区分完成和失败。已验证回调逻辑，尚未在真实 OpenClaw 中加载 |
+| Paperang P1L · 经典蓝牙 | Windows 主动发现未配对设备，Gen2 直连并完成中文试印。尾部走纸调至 192 点，约 24 毫米 |
+| Paperang P1L · USB | 系统 USBPRINT 驱动握手成功，已读取型号、设备状态和蓝牙地址。尚未通过 USB 试印 |
+| 打印方向 | 正向已实印。反向已验证整张点阵旋转、PNG 和客户端预览，尚未实印 |
+| Agent 宿主 | 已读取本机 Orca 状态。OpenClaw 回调已单独测试，尚未在真实 Gateway 加载 |
 
-详见[设备与 Agent 接入指南](docs/setup.md)。同一事件只启用一种通知来源，以免重复出纸。
+其他固件的兼容性请以实际连接为准。ClawSlip 是独立开发的开源项目，与设备厂商无关联。
 
-## 源码运行与校验
+## 从源码运行
 
-建议 Windows 11 x64、Python 3.12（含 Tk）和 Node.js 22 或更高版本。使用虚拟环境中的 Python。
+<details>
+<summary>Windows x64 · Python 3.12（含 Tk）· Node.js 22+</summary>
 
 ```powershell
 python -m venv .venv
@@ -48,4 +92,16 @@ ruff check clawslip tests tools
 python tools/build.py
 ```
 
-便携包位于 `dist/`。项目使用 [MIT 许可](LICENSE)。协议资料与验证边界见[接入指南](docs/setup.md)。
+便携包位于 `dist/`。开发与发布流程见 [AGENTS.md](AGENTS.md)。
+
+</details>
+
+---
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/youtiaostudio/youtiaostudio-dark-bg.svg">
+    <img alt="youtiaostudio" src="assets/brand/youtiaostudio/youtiaostudio.svg" width="154">
+  </picture><br>
+  <sub>ClawSlip · 小票蟹　/　<a href="LICENSE">MIT License</a></sub>
+</p>

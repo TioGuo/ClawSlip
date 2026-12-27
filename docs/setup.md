@@ -1,12 +1,19 @@
 # 设备与 Agent 接入指南
 
+[返回首页](../README.md)　·　[命令速查](#cli-契约)　·　[Skill](#skill)　·　[Orca](#orca)　·　[OpenClaw](#openclaw)
+
 ## 设备
 
 USB 使用系统 usbprint.sys 双向接口，筛选 VID 4348、PID 5584。该标识也可能用于其他设备，请核对实物。用能传数据的线连接，保留系统驱动。更换 USB 口后若设备 ID 改变，重新选择并保存。
 
-蓝牙使用经典 RFCOMM 通道 1。先断开手机 App，再在 Windows 中配对。列表按设备名筛选，缓存的设备可能已离线。没有匹配名称时，可在设备框输入 `bt:` 加十二位十六进制蓝牙地址，不含分隔符。没有通过 BLE 发送打印数据，也不会向任意串口试发数据。
+**蓝牙**使用经典 RFCOMM 通道 1。先断开手机 App，点「扫描蓝牙」主动搜索约 7 秒。列表会合并 USB、蓝牙缓存和按名称匹配的搜索结果。缓存设备可能已离线。未配对的 P1L 可以尝试直接连接，若系统要求配对，请在 Windows 设置中完成后重试。也可以在设备框输入 `bt:` 加十二位十六进制蓝牙地址，不含分隔符。程序不使用 BLE 打印。
 
-「测试连接」用 A5 查询固件版本，旧协议执行初始化握手。超时请检查开机状态、数据线、配对、其他程序占用和协议选择。A5 打印前会检查纸仓盖和热敏纸。传输中断可能已打印部分内容，程序不自动重试。用另一种连接试印前，请先确认上一张小票的实际状态。
+**连接**时，自动识别先试 Gen2 握手，未得到有效应答时关闭后重新连接并尝试 A5 查询。Gen1 可手动选择。连接成功后会释放设备，下次打印时重新连接。单击「保存为默认」才会更新其他入口的设置。
+
+**打印方向**在预览右上角切换。正向为默认值，反向会把整张票旋转 180°，适合从出纸口另一侧阅读。两种方向都会在打印完毕后走纸 192 点，约 24 毫米，方便撕取。走纸空白不计入 PNG。
+
+> [!WARNING]
+> 如果连接超时，请检查开机状态、数据线、配对和手机 App 占用。A5 打印前会检查纸仓盖和热敏纸。发送中断时可能已有部分内容出纸，程序不会自动重打。切换连接方式前先查看实际出纸情况。
 
 ## CLI 契约
 
@@ -14,7 +21,9 @@ USB 使用系统 usbprint.sys 双向接口，筛选 VID 4348、PID 5584。该标
 
 | 参数 | 用途 |
 | --- | --- |
-| `devices` | 列出候选设备 ID 和名称 |
+| `devices` | 快速读取 USB 和蓝牙缓存 |
+| `scan` | 主动搜索经典蓝牙设备，合并 USB 与缓存，显示匹配项及配对状态 |
+| `connect DEVICE [--protocol auto] [--save]` | 检测指定设备，也可手选 gen1、gen2 或 a5。添加 --save 才会在连接成功后保存默认设备 |
 | `status` | 读取默认配置，不探测设备 |
 | `config DEVICE --protocol a5` | 保存列表中的 ID 或蓝牙地址，协议也可为 gen1、gen2 |
 | `config preview` | 恢复仅预览 |
@@ -22,6 +31,16 @@ USB 使用系统 usbprint.sys 双向接口，筛选 VID 4348、PID 5584。该标
 | `send KIND MESSAGE --agent NAME` | 一条事件。kind 取 done、approval、question、error、note 或通用 waiting |
 | `event` | 从标准输入读取单个不超过 8 KiB 的 UTF-8 JSON 对象，读到 EOF |
 | `watch-orca FOLDER` | 监听指定工作区，按 Ctrl+C 结束。省略目录则用当前目录 |
+
+`config`、`send` 和 `event` 支持 `--orientation normal` 或 `--orientation reverse`。前者为正向，后者旋转 180°。通过 config 保存方向，send 和 event 只覆盖当次方向。切换设备时会保留原方向，旧配置默认正向。
+
+```powershell
+# 将下方示例 ID 换成 scan 返回的实际设备 ID
+.\clawslip.exe connect bt:001122334455 --save
+.\clawslip.exe status
+# 已确认使用 Gen2 时，可同时保存设备、协议和反向设置
+.\clawslip.exe config bt:001122334455 --protocol gen2 --orientation reverse
+```
 
 `send`、`event` 都可添加 `--preview FILE.png` 强制仅保存图片，覆盖同名文件。来源最多 64 字符，正文最多 500 字符，合并空白并按图片宽度折行，超过五行显示省略号。
 
@@ -63,4 +82,4 @@ Pillow 使用微软雅黑生成 384 点宽单色图，原尺寸粘贴抬头。�
 
 互操作参考资料包括 [A5 帧和时序](https://github.com/Orangray-MDJX/paperang-p1-connect/blob/HEAD/docs/protocol-a5.md)、[旧版 P1](https://github.com/wuhan005/paperang-p1) 和 [Gen2](https://github.com/createskyblue/paperang-miaomiaoji-tool-gen2)。第三方设备测试结果仅供参考。
 
-本项目已用公开帧样本、模拟设备及 Windows 命名管道检查读写、分包、缺纸、损坏帧、超时与连接关闭。USB 和蓝牙均待实机验收。请分别记录 P1 固件、连接方式、测试连接结果、中文与抬头方向、纸张浓淡、末行走纸及连续两张的表现。
+已在同一台 Paperang P1L 上通过 USB 查询型号、状态和蓝牙地址，通过经典蓝牙完成 Gen2 中文试印和走纸调整。USB 实印与反向实印尚未验证。自动化测试还覆盖公开帧样本、模拟设备、Windows 命名管道、分包、缺纸、损坏帧、空读、超时和连接关闭。
