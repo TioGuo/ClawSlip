@@ -12,6 +12,7 @@ from clawslip.devices import discover, scan
 from clawslip.orca import Monitor
 from clawslip.protocol import PROTOCOLS
 from clawslip.slip import BRAND, TYPES, render
+from clawslip.tray import Tray, restore_existing
 
 INK = "#0A2038"
 RED = "#E4382E"
@@ -49,6 +50,7 @@ class App:
         root.configure(bg=WHITE)
         self.pool = ThreadPoolExecutor(max_workers=1)
         self.monitor = None
+        self.tray = None
         self.busy = False
         self.brand = logo(BRAND / "png/clawslip-horizontal.png", 180)
         self.studio = logo(BRAND.parent / "youtiaostudio/youtiaostudio.png", 104)
@@ -136,7 +138,7 @@ class App:
         self.status.place_configure(width=422, height=60)
         self.device.bind("<<ComboboxSelected>>", self.select_device)
         self.device.bind("<KeyRelease>", self.select_device)
-        root.protocol("WM_DELETE_WINDOW", self.close)
+        root.protocol("WM_DELETE_WINDOW", self.hide)
         try:
             conf = service.load()
             self.orientation.set(conf.get("orientation", "normal"))
@@ -351,13 +353,18 @@ class App:
         if self.folder:
             self.report(str(self.folder))
 
+    def monitor_state(self, text):
+        self.workspace.configure(text=text)
+        if self.tray:
+            self.tray.update(text)
+
     def toggle_monitor(self):
         if self.monitor:
             self.monitor.stop()
             self.monitor = None
             self.scope.configure(state="readonly")
             self.toggle.configure(text="开始监听")
-            self.workspace.configure(text="未监听")
+            self.monitor_state("未监听")
             self.report("已停止监听，已开始的发送会继续。")
             return
         try:
@@ -368,7 +375,7 @@ class App:
         self.monitor = Monitor(self.folder)
         self.scope.configure(state="disabled")
         self.toggle.configure(text="停止监听")
-        self.workspace.configure(text="正在识别…")
+        self.monitor_state("正在识别…")
         self.report(
             "监听中，当前仅保存预览。"
             if output == "preview"
@@ -386,21 +393,45 @@ class App:
             return
         if future.exception():
             if monitor.query_failed:
-                self.workspace.configure(text="Orca 未就绪 · 15 秒后重试")
+                self.monitor_state("Orca 未就绪 · 15 秒后重试")
                 self.report(str(future.exception()), True)
                 self.root.after(15000, self.poll, monitor)
                 return
             self.toggle_monitor()
+            self.monitor_state("发送失败 · 监听已停止")
             self.report(f"监听已停止。{future.exception()}", True)
             return
         if self.workspace.cget("text").endswith("重试"):
             self.report("Orca 已恢复连接。")
-        self.workspace.configure(text=f"监听中 · {monitor.workspace_count} 个工作区")
+        self.monitor_state(f"监听中 · {monitor.workspace_count} 个工作区")
         if future.result():
             self.report("Orca 提醒已处理  " + future.result()[-1]["status"])
         self.root.after(5000, self.poll, monitor)
 
+    def enable_tray(self):
+        try:
+            self.tray = Tray(self)
+        except service.ERRORS as exc:
+            self.report(f"系统托盘不可用，关闭窗口将退出。{exc}", True)
+            return
+        self.tray.update("未监听")
+        self.button(338, 29, 118, "后台运行", self.hide)
+
+    def hide(self):
+        if self.tray:
+            self.root.withdraw()
+        else:
+            self.close()
+
+    def restore(self):
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
+
     def close(self):
+        if self.tray:
+            self.tray.close()
+            self.tray = None
         if self.monitor:
             self.monitor.stop()
         self.monitor = None
@@ -408,7 +439,8 @@ class App:
         self.root.destroy()
 
 
-if __name__ == "__main__":
+if __name__ == "__main__" and not restore_existing():
     window = tk.Tk()
-    App(window)
+    client = App(window)
+    client.enable_tray()
     window.mainloop()
