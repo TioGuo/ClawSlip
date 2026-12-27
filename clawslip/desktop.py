@@ -1,0 +1,316 @@
+"""Windows desktop client for local printing and optional Orca monitoring."""
+
+import tkinter as tk
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from tkinter import filedialog, ttk
+
+from PIL import Image, ImageTk
+
+from clawslip import service
+from clawslip.devices import discover
+from clawslip.orca import Monitor
+from clawslip.protocol import PROTOCOLS
+from clawslip.slip import BRAND, TYPES, render
+
+INK = "#0A2038"
+RED = "#E4382E"
+MUTED = "#536579"
+LIGHT = "#F0F3F6"
+CREAM = "#FFF6E5"
+WHITE = "#FFFFFF"
+PREVIEW = "仅预览 · 不连接打印机"
+
+
+def font(size=15, bold=False):
+    return ("Microsoft YaHei UI", -size, "bold" if bold else "normal")
+
+
+def logo(path, width):
+    with Image.open(path) as image:
+        return ImageTk.PhotoImage(
+            image.resize(
+                (width, round(width * image.height / image.width)),
+                Image.Resampling.LANCZOS,
+            )
+        )
+
+
+class App:
+    def __init__(self, root):
+        self.root = root
+        root.title("ClawSlip  ·  小票蟹")
+        root.iconbitmap(str(BRAND / "web/favicon.ico"))
+        root.geometry("950x660")
+        root.resizable(False, False)
+        root.configure(bg=WHITE)
+        self.pool = ThreadPoolExecutor(max_workers=1)
+        self.monitor = None
+        self.busy = False
+        self.brand = logo(BRAND / "png/clawslip-horizontal.png", 180)
+        self.studio = logo(BRAND.parent / "youtiaostudio/youtiaostudio.png", 104)
+        tk.Label(root, image=self.brand, bg=WHITE).place(x=32, y=24)
+        self.right = tk.Frame(root, bg=CREAM)
+        self.right.place(x=490, y=0, width=460, height=660)
+        self.label(38, 35, "打印预览", 19, True, parent=self.right)
+        self.label(313, 39, "P1   /   384 点", 14, True, MUTED, self.right)
+        self.canvas = tk.Canvas(self.right, bg=CREAM, highlightthickness=0)
+        self.canvas.place(x=0, y=84, width=460, height=474)
+        tk.Label(self.right, image=self.studio, bg=CREAM).place(x=178, y=595)
+        self.label(34, 103, "打印机", 16, True)
+        self.button(384, 97, 72, "刷新", self.refresh)
+        self.device = self.combo(34, 139, 422, (), editable=True)
+        self.protocol = self.combo(34, 184, 126, PROTOCOLS)
+        self.button(172, 184, 132, "测试连接", self.probe)
+        self.button(316, 184, 140, "保存为默认", self.save)
+        self.label(34, 247, "小票内容", 16, True)
+        self.kind = self.combo(34, 282, 160, list(TYPES.values()))
+        self.kind.current(0)
+        self.kind.bind("<<ComboboxSelected>>", self.preview)
+        self.agent = tk.StringVar(value="Orca")
+        tk.Entry(
+            root,
+            textvariable=self.agent,
+            font=font(),
+            fg=INK,
+            bg=LIGHT,
+            relief="flat",
+            highlightthickness=0,
+        ).place(x=210, y=282, width=246, height=34)
+        self.body = tk.Text(
+            root,
+            font=font(16),
+            fg=INK,
+            bg=LIGHT,
+            wrap="char",
+            relief="flat",
+            padx=12,
+            pady=10,
+            undo=True,
+        )
+        self.body.place(x=34, y=329, width=422, height=101)
+        self.body.insert("1.0", "测试通过，构建包已生成。")
+        self.body.bind("<<Modified>>", self.changed)
+        self.agent.trace_add("write", self.preview)
+        self.button(34, 448, 156, "导出 PNG", self.export, height=45)
+        self.send = self.button(
+            204, 448, 252, "保存预览", self.print_now, INK, WHITE, 45
+        )
+        self.toggle = self.button(34, 519, 160, "监听 Orca 工作区", self.toggle_monitor)
+        self.workspace = self.label(208, 526, "未开启", 14, False, MUTED)
+        self.status = self.label(34, 580, "", 14, False, MUTED)
+        self.status.configure(wraplength=420, justify="left", anchor="nw")
+        self.status.place_configure(width=422, height=66)
+        self.device.bind("<<ComboboxSelected>>", self.update_action)
+        self.device.bind("<KeyRelease>", self.update_action)
+        root.protocol("WM_DELETE_WINDOW", self.close)
+        try:
+            conf = service.load()
+            self.protocol.set(conf["protocol"])
+            self.device.set(conf["device"] if conf["device"] != "preview" else PREVIEW)
+            self.refresh()
+        except service.ERRORS as exc:
+            self.device.set(PREVIEW)
+            self.protocol.current(0)
+            self.report(str(exc), True)
+        self.preview()
+
+    def label(self, x, y, text, size=15, bold=False, color=INK, parent=None):
+        box = parent or self.root
+        widget = tk.Label(
+            box,
+            text=text,
+            bg=box.cget("bg"),
+            fg=color,
+            font=font(size, bold),
+            padx=0,
+            pady=0,
+        )
+        widget.place(x=x, y=y)
+        return widget
+
+    def button(self, x, y, width, text, command, bg=LIGHT, fg=INK, height=34):
+        widget = tk.Button(
+            self.root,
+            text=text,
+            command=command,
+            bg=bg,
+            fg=fg,
+            activebackground="#FF493E",
+            activeforeground=WHITE,
+            font=font(15, True),
+            relief="flat",
+            cursor="hand2",
+        )
+        widget.place(x=x, y=y, width=width, height=height)
+        return widget
+
+    def combo(self, x, y, width, values, editable=False):
+        widget = ttk.Combobox(
+            self.root,
+            values=values,
+            font=font(),
+            state="normal" if editable else "readonly",
+        )
+        widget.place(x=x, y=y, width=width, height=34)
+        return widget
+
+    def report(self, text, error=False):
+        self.status.configure(text=text, fg=RED if error else MUTED)
+
+    def update_action(self, *_):
+        self.send.configure(
+            text="保存预览" if self.device.get() == PREVIEW else "打印一张"
+        )
+
+    def refresh(self):
+        try:
+            found = discover()
+            options = [PREVIEW] + [f"{k}   {v}" for k, v in found.items()]
+            self.device.configure(values=options)
+            for option in options:
+                if option.split()[0] == self.device.get().split(" ")[0]:
+                    self.device.set(option)
+            self.update_action()
+            self.report(
+                f"发现 {len(found)} 台候选设备，请确认型号后测试连接。"
+                if found
+                else "未发现 P1。请连接 USB 数据线或在 Windows 中配对蓝牙后刷新。"
+            )
+        except service.ERRORS as exc:
+            self.report(str(exc), True)
+
+    def config(self):
+        text = self.device.get().strip()
+        return service.settings(
+            "preview" if text == PREVIEW else text.partition(" ")[0],
+            self.protocol.get(),
+        )
+
+    def save(self):
+        try:
+            service.save(**self.config())
+            self.report("默认设置已保存，CLI 和自动提醒将使用该设置。")
+        except service.ERRORS as exc:
+            self.report(str(exc), True)
+
+    def content(self):
+        return (
+            list(TYPES)[self.kind.current()],
+            self.body.get("1.0", "end-1c"),
+            self.agent.get(),
+        )
+
+    def changed(self, *_):
+        if self.body.edit_modified():
+            self.body.edit_modified(False)
+            self.preview()
+
+    def preview(self, *_):
+        self.canvas.delete("all")
+        try:
+            paper = render(*self.content())
+        except service.ERRORS as exc:
+            self.canvas.create_text(230, 218, text=str(exc), fill=RED, font=font())
+            return
+        self.photo = ImageTk.PhotoImage(paper)
+        y = (454 - paper.height) // 2
+        self.canvas.create_rectangle(
+            42, y + 6, 426, y + paper.height + 26, fill="#EFDDBC", outline=""
+        )
+        self.canvas.create_rectangle(
+            38, y, 422, y + paper.height + 20, fill=WHITE, outline=""
+        )
+        self.canvas.create_image(38, y + 10, image=self.photo, anchor="nw")
+        for x in range(38, 422, 12):
+            self.canvas.create_polygon(x, y, x + 6, y + 6, x + 12, y, fill=CREAM)
+
+    def export(self):
+        filename = filedialog.asksaveasfilename(
+            defaultextension=".png", filetypes=[("PNG", "*.png")]
+        )
+        if filename:
+            try:
+                service.submit(*self.content(), output=filename)
+                self.report("已导出 " + Path(filename).name)
+            except service.ERRORS as exc:
+                self.report(str(exc), True)
+
+    def print_now(self):
+        try:
+            self.start(service.submit, *self.content(), None, self.config())
+        except service.ERRORS as exc:
+            self.report(str(exc), True)
+
+    def probe(self):
+        try:
+            self.start(service.execute, self.config())
+        except service.ERRORS as exc:
+            self.report(str(exc), True)
+
+    def start(self, operation, *args):
+        if self.busy:
+            return
+        self.busy = True
+        self.send.configure(state="disabled")
+        self.report("正在处理，请稍候…")
+        self.finish(self.pool.submit(operation, *args))
+
+    def finish(self, future):
+        if not future.done():
+            self.root.after(100, self.finish, future)
+            return
+        self.busy = False
+        self.send.configure(state="normal")
+        if future.exception():
+            self.report(f"{future.exception()}。请检查设备，避免重复发送。", True)
+            return
+        result = future.result()
+        if result["status"] == "preview":
+            self.report("仅保存预览  " + result["path"])
+        elif result["status"] == "connected":
+            self.report("已连接  " + result["firmware"])
+        else:
+            self.report("设备已应答，请检查出纸。")
+
+    def toggle_monitor(self):
+        if self.monitor:
+            self.monitor = None
+            self.toggle.configure(text="监听 Orca 工作区")
+            self.workspace.configure(text="未开启")
+            self.report("已停止监听，已开始的发送会继续。")
+            return
+        folder = filedialog.askdirectory(title="选择 Orca 本地工作区")
+        if folder:
+            self.monitor = Monitor(folder)
+            self.toggle.configure(text="停止监听")
+            self.workspace.configure(text=Path(folder).name[:18])
+            self.report("监听中，提醒使用已保存的默认设备。")
+            self.poll(self.monitor)
+
+    def poll(self, monitor, future=None):
+        if self.monitor is not monitor:
+            return
+        if future is None:
+            future = self.pool.submit(lambda: list(monitor.poll()))
+        if not future.done():
+            self.root.after(250, self.poll, monitor, future)
+            return
+        if future.exception():
+            self.toggle_monitor()
+            self.report(f"监听已停止。{future.exception()}", True)
+            return
+        if future.result():
+            self.report("Orca 提醒已处理  " + future.result()[-1]["status"])
+        self.root.after(5000, self.poll, monitor)
+
+    def close(self):
+        self.monitor = None
+        self.pool.shutdown(wait=False, cancel_futures=True)
+        self.root.destroy()
+
+
+if __name__ == "__main__":
+    window = tk.Tk()
+    App(window)
+    window.mainloop()
