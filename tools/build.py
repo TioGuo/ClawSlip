@@ -49,9 +49,16 @@ def main():
     with ZipFile(package, "w", compression=ZIP_DEFLATED) as archive:
         for name in ("clawslip.exe", "ClawSlip-Desktop.exe"):
             archive.write(out / name, name)
-        for name in ("LICENSE", "README.md"):
-            if Path(name).exists():
-                archive.write(name)
+        for name in (
+            "LICENSE",
+            "README.md",
+            "AGENTS.md",
+            "assets/brand/clawslip/svg/clawslip-horizontal.svg",
+            "assets/brand/clawslip/svg/clawslip-horizontal-reverse.svg",
+            "assets/brand/youtiaostudio/youtiaostudio.svg",
+            "assets/brand/youtiaostudio/youtiaostudio-dark-bg.svg",
+        ):
+            archive.write(name)
         for folder in ("docs", "skills", "integrations"):
             for path in Path(folder).rglob("*"):
                 if (
