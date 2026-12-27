@@ -124,7 +124,8 @@ class Bluetooth:
             socket.AF_BLUETOOTH, socket.SOCK_STREAM, socket.BTPROTO_RFCOMM
         )
         try:
-            self.sock.settimeout(10)
+            # First contact with an unpaired P1L may take longer than 10 seconds.
+            self.sock.settimeout(20)
             self.sock.connect((address, 1))
             time.sleep(0.35)
         except BaseException:

@@ -21,6 +21,31 @@ class CLITests(unittest.TestCase):
     def command(self, *args):
         return run(parser().parse_args(args))
 
+    @patch("clawslip.service.Session")
+    @patch("clawslip.service.exclusive")
+    def test_detect_then_save(self, transport, session):
+        device = "bt:001122334455"
+        session.return_value.connect.side_effect = [
+            TimeoutError(),
+            "A5 01.03.18",
+            "gen2",
+        ]
+        self.assertEqual(self.command("connect", device)["protocol"], "a5")
+        self.assertEqual(self.command("status")["device"], "preview")
+        self.assertTrue(self.command("connect", device, "--save")["saved"])
+        self.assertEqual(self.command("status"), {"device": device, "protocol": "gen2"})
+        self.assertEqual(transport.call_count, 3)
+        session.return_value.print_slip.assert_not_called()
+
+    @patch("clawslip.service.Session")
+    @patch("clawslip.service.exclusive")
+    def test_failed_connect_keeps_config(self, transport, session):
+        session.return_value.connect.side_effect = TimeoutError()
+        with self.assertRaises(TimeoutError):
+            self.command("connect", "bt:001122334455", "--protocol", "gen1", "--save")
+        self.assertEqual(transport.call_count, 1)
+        self.assertEqual(self.command("status")["device"], "preview")
+
     @patch("clawslip.service.exclusive")
     def test_dry_run(self, device):
         self.assertEqual(self.command("send", "note", "提醒")["status"], "preview")

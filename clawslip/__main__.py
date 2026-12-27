@@ -14,6 +14,10 @@ def parser():
     sub = app.add_subparsers(dest="action", required=True)
     sub.add_parser("devices", help="列出 USB 和蓝牙缓存设备")
     sub.add_parser("scan", help="主动搜索附近的蓝牙打印机并列出 USB 设备")
+    connect = sub.add_parser("connect", help="连接指定的打印机并检测协议，不打印")
+    connect.add_argument("device", help="scan 列出的设备 ID")
+    connect.add_argument("--protocol", choices=("auto", *PROTOCOLS), default="auto")
+    connect.add_argument("--save", action="store_true", help="仅连接成功时设为默认")
     sub.add_parser("status", help="查看配置，不访问打印机")
     monitor = sub.add_parser("watch-orca", help="监听一个 Orca 工作区")
     monitor.add_argument("folder", nargs="?", default=".")
@@ -38,6 +42,8 @@ def run(args):
         return {"devices": discover()}
     if args.action == "scan":
         return {"devices": scan()}
+    if args.action == "connect":
+        return service.connect(args.device, args.protocol, remember=args.save)
     if args.action == "status":
         return service.load()
     if args.action == "probe":

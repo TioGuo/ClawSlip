@@ -59,6 +59,30 @@ def execute(config, paper=None):
         }
 
 
+def connect(device, protocol="auto", *, remember=False):
+    """Negotiate without printing. Reopen the transport between handshakes."""
+    if device == "preview":
+        raise ValueError("请先选择 USB 或蓝牙打印机")
+    choices = ("gen2", "a5") if protocol == "auto" else (protocol,)
+    for candidate in choices:
+        config = settings(device, candidate)
+        with exclusive(device) as link:
+            try:
+                firmware = Session(link, candidate).connect()
+            except OSError:
+                if candidate == choices[-1]:
+                    raise
+                continue
+        if remember:
+            save(**config)
+        return {
+            **config,
+            "status": "connected",
+            "firmware": firmware,
+            "saved": remember,
+        }
+
+
 def submit(kind, message, agent="Agent", output=None, config=None):
     paper = render(kind, message, agent)
     if output is None:
