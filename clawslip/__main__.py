@@ -4,6 +4,7 @@ import sys
 
 from clawslip import service
 from clawslip.devices import discover
+from clawslip.orca import watch
 from clawslip.protocol import PROTOCOLS
 from clawslip.slip import TYPES
 
@@ -13,6 +14,8 @@ def parser():
     sub = app.add_subparsers(dest="action", required=True)
     sub.add_parser("devices", help="扫描 P1 候选设备")
     sub.add_parser("status", help="查看配置，不访问打印机")
+    monitor = sub.add_parser("watch-orca", help="监听一个 Orca 工作区")
+    monitor.add_argument("folder", nargs="?", default=".")
     sub.add_parser("probe", help="仅建立连接，不打印")
     config = sub.add_parser("config", help="保存设备与协议")
     config.add_argument("device", help="preview 或 devices 列出的设备 ID")
@@ -28,6 +31,8 @@ def parser():
 
 
 def run(args):
+    if args.action == "watch-orca":
+        return watch(args.folder)
     if args.action == "devices":
         return {"devices": discover()}
     if args.action == "status":
@@ -58,6 +63,8 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     try:
         result = run(args)
+    except KeyboardInterrupt:
+        return 130
     except service.ERRORS as exc:
         print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False))
         return 1
