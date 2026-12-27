@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
+from threading import Event
 
 from .service import submit
 
@@ -65,12 +66,23 @@ class Monitor:
         self.folder = Path(folder).resolve() if folder is not None else None
         self.previous = {}
         self.workspace_count = 0
+        self.stopped = Event()
+        self.query_failed = False
+
+    def stop(self):
+        self.stopped.set()
 
     def poll(self):
+        if self.stopped.is_set():
+            return
+        self.query_failed = True
         current = snapshot(self.folder)
+        self.query_failed = False
         previous, self.previous = self.previous, current
         self.workspace_count = len({key[0] for key in current})
         for key, (state, name) in current.items():
+            if self.stopped.is_set():
+                return
             old = previous.get(key, (None, ""))[0]
             if old is None or old == state:
                 continue

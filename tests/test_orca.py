@@ -8,6 +8,20 @@ from clawslip.orca import Monitor
 class OrcaTests(unittest.TestCase):
     @patch("clawslip.orca.submit")
     @patch("clawslip.orca.snapshot")
+    def test_stop_during_query(self, snapshot, submit):
+        monitor = Monitor()
+        monitor.previous = {("one", "id"): ("working", "one")}
+
+        def pending(_folder):
+            monitor.stop()
+            return {("one", "id"): ("done", "one")}
+
+        snapshot.side_effect = pending
+        self.assertEqual(list(monitor.poll()), [])
+        submit.assert_not_called()
+
+    @patch("clawslip.orca.submit")
+    @patch("clawslip.orca.snapshot")
     def test_transitions(self, snapshot, submit):
         monitor = Monitor(".")
         for state in [

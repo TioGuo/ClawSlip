@@ -10,6 +10,24 @@ from clawslip.desktop import App
 
 class DesktopTests(unittest.TestCase):
     @patch("clawslip.desktop.discover", return_value={})
+    @patch("clawslip.desktop.filedialog.askdirectory")
+    def test_auto_monitor_without_dialog(self, picker, _devices):
+        root = tk.Tk()
+        root.withdraw()
+        app = App(root)
+        self.addCleanup(app.close)
+        with patch.object(app, "poll"):
+            app.toggle_monitor()
+            self.assertIsNone(app.monitor.folder)
+            picker.assert_not_called()
+            app.toggle_monitor()
+            picker.return_value = "C:/Workspace/Test"
+            app.scope.current(1)
+            app.choose_scope()
+            app.toggle_monitor()
+            self.assertEqual(app.monitor.folder.name, "Test")
+
+    @patch("clawslip.desktop.discover", return_value={})
     @patch(
         "clawslip.desktop.service.load",
         return_value={"device": "preview", "protocol": "a5"},

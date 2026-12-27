@@ -21,6 +21,8 @@ CREAM = "#FFF6E5"
 WHITE = "#FFFFFF"
 PREVIEW = "仅预览 · 不连接打印机"
 AUTO = "自动识别"
+ALL_LOCAL = "自动识别全部本机工作区"
+CHOOSE_FOLDER = "选择单个工作区…"
 
 
 def font(size=15, bold=False):
@@ -120,11 +122,18 @@ class App:
         self.send = self.button(
             204, 448, 252, "保存预览", self.print_now, INK, WHITE, 45
         )
-        self.toggle = self.button(34, 519, 160, "监听 Orca 工作区", self.toggle_monitor)
-        self.workspace = self.label(208, 526, "未开启", 14, False, MUTED)
-        self.status = self.label(34, 580, "", 14, False, MUTED)
+        self.label(34, 510, "Orca 工作区", 16, True)
+        self.workspace = self.label(162, 512, "未监听", 14, False, MUTED)
+        self.workspace.place_configure(width=294)
+        self.workspace.configure(anchor="e")
+        self.folder = None
+        self.scope = self.combo(34, 540, 263, [ALL_LOCAL, CHOOSE_FOLDER])
+        self.scope.current(0)
+        self.scope.bind("<<ComboboxSelected>>", self.choose_scope)
+        self.toggle = self.button(310, 540, 146, "开始监听", self.toggle_monitor)
+        self.status = self.label(34, 591, "", 14, False, MUTED)
         self.status.configure(wraplength=420, justify="left", anchor="nw")
-        self.status.place_configure(width=422, height=66)
+        self.status.place_configure(width=422, height=60)
         self.device.bind("<<ComboboxSelected>>", self.select_device)
         self.device.bind("<KeyRelease>", self.select_device)
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -331,20 +340,41 @@ class App:
         else:
             self.report("设备已应答，请检查出纸。")
 
+    def choose_scope(self, *_):
+        if self.scope.get() == ALL_LOCAL:
+            self.folder = None
+        else:
+            selected = filedialog.askdirectory(title="选择 Orca 本地工作区")
+            if selected:
+                self.folder = Path(selected)
+        self.scope.set(self.folder.name if self.folder else ALL_LOCAL)
+        if self.folder:
+            self.report(str(self.folder))
+
     def toggle_monitor(self):
         if self.monitor:
+            self.monitor.stop()
             self.monitor = None
-            self.toggle.configure(text="监听 Orca 工作区")
-            self.workspace.configure(text="未开启")
+            self.scope.configure(state="readonly")
+            self.toggle.configure(text="开始监听")
+            self.workspace.configure(text="未监听")
             self.report("已停止监听，已开始的发送会继续。")
             return
-        folder = filedialog.askdirectory(title="选择 Orca 本地工作区")
-        if folder:
-            self.monitor = Monitor(folder)
-            self.toggle.configure(text="停止监听")
-            self.workspace.configure(text=Path(folder).name[:18])
-            self.report("监听中，提醒使用已保存的默认设备。")
-            self.poll(self.monitor)
+        try:
+            output = service.load()["device"]
+        except service.ERRORS as exc:
+            self.report(str(exc), True)
+            return
+        self.monitor = Monitor(self.folder)
+        self.scope.configure(state="disabled")
+        self.toggle.configure(text="停止监听")
+        self.workspace.configure(text="正在识别…")
+        self.report(
+            "监听中，当前仅保存预览。"
+            if output == "preview"
+            else "监听中，提醒将发送到已保存的默认打印机。"
+        )
+        self.poll(self.monitor)
 
     def poll(self, monitor, future=None):
         if self.monitor is not monitor:
@@ -355,14 +385,24 @@ class App:
             self.root.after(250, self.poll, monitor, future)
             return
         if future.exception():
+            if monitor.query_failed:
+                self.workspace.configure(text="Orca 未就绪 · 15 秒后重试")
+                self.report(str(future.exception()), True)
+                self.root.after(15000, self.poll, monitor)
+                return
             self.toggle_monitor()
             self.report(f"监听已停止。{future.exception()}", True)
             return
+        if self.workspace.cget("text").endswith("重试"):
+            self.report("Orca 已恢复连接。")
+        self.workspace.configure(text=f"监听中 · {monitor.workspace_count} 个工作区")
         if future.result():
             self.report("Orca 提醒已处理  " + future.result()[-1]["status"])
         self.root.after(5000, self.poll, monitor)
 
     def close(self):
+        if self.monitor:
+            self.monitor.stop()
         self.monitor = None
         self.pool.shutdown(wait=False, cancel_futures=True)
         self.root.destroy()
