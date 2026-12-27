@@ -80,8 +80,9 @@ def run(args):
 
 
 def main():
-    args = parser().parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+    args = parser().parse_args()
     try:
         result = run(args)
     except KeyboardInterrupt:
