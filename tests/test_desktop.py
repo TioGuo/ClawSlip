@@ -10,6 +10,26 @@ from clawslip.desktop import App
 
 class DesktopTests(unittest.TestCase):
     @patch("clawslip.desktop.discover", return_value={})
+    def test_copy_prompt(self, _devices):
+        root = tk.Tk()
+        root.withdraw()
+        app = App(root)
+        self.addCleanup(app.close)
+        with (
+            patch.object(root, "clipboard_clear"),
+            patch.object(root, "clipboard_append") as append,
+        ):
+            app.copy_prompt()
+            prompt = append.call_args.args[0]
+            self.assertIn("https://github.com/TioGuo/ClawSlip/releases/latest", prompt)
+            self.assertIn("skills/clawslip", prompt)
+            self.assertIn("--preview", prompt)
+            self.assertNotIn(os.environ["USERPROFILE"], prompt)
+            append.side_effect = tk.TclError()
+            app.copy_prompt()
+            self.assertIn("暂不可用", app.status.cget("text"))
+
+    @patch("clawslip.desktop.discover", return_value={})
     @patch("clawslip.desktop.filedialog.askdirectory")
     def test_auto_monitor_without_dialog(self, picker, _devices):
         root = tk.Tk()

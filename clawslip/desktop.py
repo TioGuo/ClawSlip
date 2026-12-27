@@ -24,6 +24,13 @@ PREVIEW = "仅预览 · 不连接打印机"
 AUTO = "自动识别"
 ALL_LOCAL = "自动识别全部本机工作区"
 CHOOSE_FOLDER = "选择单个工作区…"
+INSTALL_PROMPT = """请在运行当前 Agent 的 Windows x64 电脑上安装 ClawSlip CLI 和 clawslip Skill。
+
+1. 先检查 PATH、%LOCALAPPDATA%\\Programs\\ClawSlip 和当前 Agent 的技能目录。已有可用的 CLI 或 Skill 就复用，保留打印机设置和用户修改。
+2. 如缺少组件，从官方 https://github.com/TioGuo/ClawSlip/releases/latest 下载同一版本的 Windows x64 ZIP 和 .sha256 文件。用 Get-FileHash 核对 SHA-256，一致后才解压。找不到对应文件或校验失败就停下说明。
+3. 将 clawslip.exe 安装到当前用户的程序目录，按需把所在目录追加到用户 PATH，并让当前终端可用。不要覆盖其他 PATH 条目。
+4. 把包内 skills/clawslip 整个文件夹安装到当前 Agent 支持的技能目录。Codex 优先用 $CODEX_HOME/skills，未设置时用 ~/.codex/skills。OpenClaw 用当前工作区的 skills 目录。确认 clawslip/SKILL.md 可读，并说明如何重新加载。
+5. 运行 clawslip.exe status，再用 clawslip.exe send note "安装验证" --preview 指定一个全新的临时 PNG 文件，确认图片宽度为 384 像素。报告 CLI 和 Skill 的安装位置及验证结果，不要公开设备地址。只做预览，不实际打印，不修改默认设备，不开启自动监听。"""
 
 
 def font(size=15, bold=False):
@@ -55,6 +62,7 @@ class App:
         self.brand = logo(BRAND / "png/clawslip-horizontal.png", 180)
         self.studio = logo(BRAND.parent / "youtiaostudio/youtiaostudio.png", 104)
         tk.Label(root, image=self.brand, bg=WHITE).place(x=32, y=24)
+        self.button(222, 29, 140, "复制安装提示词", self.copy_prompt)
         self.right = tk.Frame(root, bg=CREAM)
         self.right.place(x=490, y=0, width=460, height=660)
         self.label(38, 35, "打印预览", 19, True, parent=self.right)
@@ -193,6 +201,15 @@ class App:
 
     def report(self, text, error=False):
         self.status.configure(text=text, fg=RED if error else MUTED)
+
+    def copy_prompt(self):
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(INSTALL_PROMPT)
+        except tk.TclError:
+            self.report("剪贴板暂不可用，请稍后重试。", True)
+            return
+        self.report("已复制。粘贴给 AI，即可让它安装 ClawSlip CLI 和 Skill。")
 
     def update_action(self, *_):
         self.send.configure(
@@ -415,7 +432,7 @@ class App:
             self.report(f"系统托盘不可用，关闭窗口将退出。{exc}", True)
             return
         self.tray.update("未监听")
-        self.button(338, 29, 118, "后台运行", self.hide)
+        self.button(372, 29, 84, "后台运行", self.hide)
 
     def hide(self):
         if self.tray:
