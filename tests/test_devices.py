@@ -5,6 +5,17 @@ from clawslip.devices import USB, exclusive, open_device
 
 
 class DeviceTests(unittest.TestCase):
+    @patch.object(USB, "transfer", side_effect=[b"", b"", b"reply"])
+    def test_empty_usb_reads_share_deadline(self, transfer):
+        link = USB.__new__(USB)
+        self.assertEqual(link.read(1), b"reply")
+        self.assertLess(transfer.call_args.args[1], transfer.call_args_list[0].args[1])
+
+    @patch.object(USB, "transfer", return_value=b"")
+    def test_silent_usb(self, _transfer):
+        with self.assertRaises(TimeoutError):
+            USB.__new__(USB).read(0.03)
+
     @patch("clawslip.devices.usb_paths", return_value={})
     def test_unknown(self, _paths):
         for target in ("COM3", "usb:gone", "bt:zz", "file:///test"):
@@ -24,7 +35,7 @@ class DeviceTests(unittest.TestCase):
     def test_usb_timeout(self, api):
         api.ReadFile.return_value = (997, b"foo")
         with self.assertRaises(TimeoutError):
-            USB("mock").read(0)
+            USB("mock").read(0.01)
         api.CancelIo.assert_called_once()
 
     @patch("clawslip.devices.win32file")

@@ -97,7 +97,14 @@ class USB:
             raise OSError("USB 数据未发送完整")
 
     def read(self, seconds):
-        return self.transfer(None, seconds)
+        # usbprint.sys may complete a read with zero bytes before the P1L replies.
+        deadline = time.monotonic() + seconds
+        while (left := deadline - time.monotonic()) > 0:
+            data = self.transfer(None, left)
+            if data:
+                return data
+            time.sleep(min(0.02, left))
+        raise TimeoutError("等待 USB 打印机应答超时")
 
     def write(self, data):
         self.transfer(data, 5)
