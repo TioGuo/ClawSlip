@@ -89,7 +89,7 @@ Orca 的等待状态无法区分审批和提问，结束状态也不保证任务
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt pyinstaller ruff
+python -m pip install -r requirements-dev.txt
 python -m clawslip.desktop
 python -m clawslip --help
 python -m unittest discover -s tests
@@ -98,7 +98,7 @@ ruff check clawslip tests tools
 python tools/build.py
 ```
 
-便携包位于 `dist/`。开发与发布流程见 [AGENTS.md](AGENTS.md)。
+便携包位于 `dist/`。运行时锁文件和未修复公告说明见 [依赖策略](docs/dependencies.md)。开发与发布流程见 [AGENTS.md](AGENTS.md)。
 
 </details>
 
