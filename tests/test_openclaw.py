@@ -121,6 +121,17 @@ class OpenClawUnitTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             openclaw.pair_node(url="ws://gateway.example.test", token="gateway-secret")
 
+    def test_saved_gateway_urls_rotate_for_reconnect(self):
+        cfg = {
+            "url": "wss://primary.example.test",
+            "urls": ["wss://primary.example.test", "wss://backup.example.test"],
+        }
+        self.assertEqual(openclaw._candidate_url_for_attempt(cfg, 0), cfg["url"])
+        self.assertEqual(
+            openclaw._candidate_url_for_attempt(cfg, 1), "wss://backup.example.test"
+        )
+        self.assertEqual(openclaw._candidate_url_for_attempt(cfg, 2), cfg["url"])
+
     def test_handle_invoke_sanitizes_status_and_print(self):
         res_status = openclaw.handle_invoke(
             "clawslip.status",

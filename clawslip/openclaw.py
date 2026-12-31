@@ -645,6 +645,11 @@ def _candidate_urls(cfg: dict) -> list[str]:
     return seen
 
 
+def _candidate_url_for_attempt(cfg: dict, attempts: int) -> str:
+    candidates = _candidate_urls(cfg)
+    return candidates[attempts % len(candidates)]
+
+
 def pair_node(
     *,
     setup_code: str | None = None,
@@ -874,8 +879,9 @@ class OpenClawNode:
                 self._emit_status("disconnected", "未配对远程 OpenClaw")
                 return
 
-            self._emit_status("connecting", "正在连接远程 OpenClaw…")
-            ssl_ctx = _ssl_context(cfg["url"], cfg.get("tlsFingerprint"))
+            candidate = _candidate_url_for_attempt(cfg, attempts)
+            self._emit_status("connecting", f"正在连接远程 OpenClaw：{candidate}")
+            ssl_ctx = _ssl_context(candidate, cfg.get("tlsFingerprint"))
             kwargs: dict = {
                 "open_timeout": 15.0,
                 "ping_interval": 25.0,
@@ -887,15 +893,20 @@ class OpenClawNode:
 
             fatal = False
             try:
-                with self.connect_fn(cfg["url"], **kwargs) as ws:
+                with self.connect_fn(candidate, **kwargs) as ws:
                     with self._lock:
                         self._ws = ws
                     try:
                         _verify_pinned_cert(ws, cfg.get("tlsFingerprint"))
                         hello = _handshake(ws, cfg, timeout=15.0)
+                        changed_url = candidate != cfg["url"]
+                        if changed_url:
+                            cfg["url"] = candidate
                         if hello.get("issuedDeviceToken"):
                             cfg["deviceToken"] = hello["issuedDeviceToken"]
                             cfg.pop("token", None)
+                            changed_url = True
+                        if changed_url:
                             save_config(cfg)
                         attempts = 0
                         self._emit_status(
