@@ -20,7 +20,9 @@ from clawslip.tray import Tray, restore_existing
 INK = "#0A2038"
 RED = "#E4382E"
 MUTED = "#536579"
-LIGHT = "#F1F4F8"
+LIGHT = "#E7EDF3"
+BORDER = "#C7D3DF"
+DISABLED = "#C8D4E0"
 CREAM = "#FAF3E9"
 WHITE = "#FFFFFF"
 PREVIEW = "仅预览 · 不连接打印机"
@@ -281,6 +283,8 @@ class App:
                 | wc.SWP_NOZORDER
                 | wc.SWP_NOACTIVATE,
             )
+        region = gui.CreateRoundRectRgn(0, 0, 951, 661, 28, 28)
+        gui.SetWindowRgn(hwnd, region, True)
 
     def drag(self, _event):
         gui.ReleaseCapture()
@@ -301,8 +305,13 @@ class App:
     @staticmethod
     def rounded(width, height, color):
         image = Image.new("RGBA", (width * 3, height * 3))
+        outline = BORDER if color in (WHITE, LIGHT) else None
         ImageDraw.Draw(image).rounded_rectangle(
-            (0, 0, width * 3 - 1, height * 3 - 1), 24, fill=color
+            (1, 1, width * 3 - 2, height * 3 - 2),
+            24,
+            fill=color,
+            outline=outline,
+            width=3 if outline else 1,
         )
         return ImageTk.PhotoImage(
             image.resize((width, height), Image.Resampling.LANCZOS)
@@ -342,7 +351,7 @@ class App:
             compound="center",
             relief="flat",
             cursor="hand2",
-            disabledforeground="#98A4B1",
+            disabledforeground="#607386",
             font=font(15 if height > 40 else 14, True),
         )
         widget.faces = {}
@@ -359,6 +368,7 @@ class App:
                 self.rounded(width, height, hover),
                 ink,
             )
+        widget.disabled_face = self.rounded(width, height, DISABLED)
         self.button_color(widget, bg)
         widget.bind("<Enter>", lambda _: widget.configure(image=widget.face[1]))
         widget.bind("<Leave>", lambda _: widget.configure(image=widget.face[0]))
@@ -371,6 +381,12 @@ class App:
         widget.configure(
             image=widget.face[0], fg=widget.face[2], activeforeground=widget.face[2]
         )
+
+    @staticmethod
+    def set_widget_state(widget, state):
+        widget.configure(state=state)
+        if hasattr(widget, "disabled_face"):
+            widget.configure(image=widget.disabled_face if state == "disabled" else widget.face[0])
 
     def combo(self, x, y, width, values, editable=False):
         self.field(x, y, width, 34)
@@ -467,14 +483,15 @@ class App:
             state = "已配对" if info["paired"] else "已保存设备身份"
             state += "  ·  " + info["displayName"] + "\n" + info["url"]
         self.remote_status.configure(text=state, fg=MUTED)
-        self.remote_clear.configure(
-            state="normal" if info["configured"] else "disabled"
+        self.set_widget_state(
+            self.remote_clear, "normal" if info["configured"] else "disabled"
         )
-        self.remote_toggle.configure(
-            state="normal" if info["configured"] else "disabled", text="连接节点"
+        self.set_widget_state(
+            self.remote_toggle, "normal" if info["configured"] else "disabled"
         )
+        self.remote_toggle.configure(text="连接节点")
         self.remote_button.configure(text="远程 OpenClaw")
-        self.remote_pair.configure(state="normal")
+        self.set_widget_state(self.remote_pair, "normal")
 
     def pair_openclaw(self):
         code = self.remote_code.get().strip()
@@ -516,10 +533,10 @@ class App:
 
     def poll_remote(self):
         self.remote_timer = None
-        self.remote_pair.configure(state="disabled")
-        self.remote_clear.configure(state="disabled")
+        self.set_widget_state(self.remote_pair, "disabled")
+        self.set_widget_state(self.remote_clear, "disabled")
         if self.remote_task:
-            self.remote_toggle.configure(state="disabled")
+            self.set_widget_state(self.remote_toggle, "disabled")
             if self.remote_task.done():
                 task, self.remote_task = self.remote_task, None
                 self.openclaw_node = None
@@ -688,8 +705,8 @@ class App:
             self.persist,
             self.device,
         ):
-            widget.configure(state="disabled" if busy else "normal")
-        self.protocol.configure(state="disabled" if busy else "readonly")
+            self.set_widget_state(widget, "disabled" if busy else "normal")
+        self.set_widget_state(self.protocol, "disabled" if busy else "readonly")
 
     def start(self, operation, *args):
         if self.busy:
