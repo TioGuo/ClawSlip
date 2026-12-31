@@ -149,3 +149,20 @@ class DesktopTests(unittest.TestCase):
                     self.assertEqual(bool(app.monitor), auto)
                 finally:
                     app.close()
+
+    @patch("clawslip.desktop.discover", return_value={})
+    @patch("clawslip.desktop.openclaw.public_status", return_value={"configured": False, "paired": False})
+    @patch("clawslip.desktop.openclaw.load_config", return_value={"url": "ws://test"})
+    @patch.object(App, "start_openclaw_node")
+    @patch.object(App, "poll")
+    @patch.object(App, "enable_tray")
+    def test_startup_connects_saved_openclaw_node(self, tray, _poll, start_node, _config, _status, _devices):
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, CLAWSLIP_HOME=home):
+            root = tk.Tk()
+            root.withdraw()
+            app = App(root)
+            try:
+                app.startup()
+                start_node.assert_called_once_with()
+            finally:
+                app.close()

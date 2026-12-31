@@ -503,10 +503,9 @@ class App:
         self.remote_task = self.pool.submit(openclaw.pair_node, setup_code=code)
         self.poll_remote()
 
-    def toggle_openclaw(self):
-        if self.openclaw_node:
-            self.remote_task = self.pool.submit(self.openclaw_node.stop)
-            self.remote_status.configure(text="正在断开…", fg=MUTED)
+    def start_openclaw_node(self):
+        """Start the saved remote node without requiring the panel to be open."""
+        if self.openclaw_node and self.openclaw_node.is_running():
             return
         try:
             self.openclaw_node = openclaw.OpenClawNode(
@@ -522,6 +521,13 @@ class App:
             return
         self.remote_toggle.configure(text="断开节点")
         self.poll_remote()
+
+    def toggle_openclaw(self):
+        if self.openclaw_node:
+            self.remote_task = self.pool.submit(self.openclaw_node.stop)
+            self.remote_status.configure(text="正在断开…", fg=MUTED)
+            return
+        self.start_openclaw_node()
 
     def remote_event(self, record):
         if record["command"] == "clawslip.print":
