@@ -56,7 +56,7 @@
 | [OpenClaw 扩展](docs/setup.md#openclaw) | 远程完成、审批、提问与报错 | Windows 客户端配对为远程 Node，Gateway 通过 `clawslip_print` 调用 |
 | [CLI 与 JSON](docs/setup.md#cli-契约) | 自己的脚本和自动化 | 调用 `send` 或通过标准输入调用 `event` |
 
-Orca 的等待状态无法区分审批和提问，结束状态也不保证任务成功。要打印具体原因，可让 Agent 主动上报。每类事件选一个来源，避免重复出纸。审批和回答始终在原会话完成。远程 OpenClaw 通过出站 WebSocket 连接这台 Windows 电脑，不需要把打印机或监听端口暴露到公网。
+Orca 的等待状态无法区分审批和提问，结束状态也不保证任务成功。要打印具体原因，可让 Agent 主动上报。每类事件选一个来源，避免重复出纸。审批和回答始终在原会话完成。远程 OpenClaw 通过出站 WebSocket 连接这台 Windows 电脑，不需要把打印机或监听端口暴露到公网。客户端默认打开「打开时监听」，也会自动握手已保存的 USB 或蓝牙打印机，不会因为自动连接而出纸。
 
 ### 在 PowerShell 里试一试
 
