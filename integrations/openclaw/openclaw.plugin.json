@@ -1,13 +1,34 @@
 {
   "id": "clawslip",
   "name": "ClawSlip",
-  "description": "Print short Paperang P1 notifications when an agent run ends.",
-  "contracts": { "conversationAccess": ["read"] },
+  "description": "Print short Paperang P1 notifications via a paired remote ClawSlip Node or local CLI.",
+  "contracts": {
+    "conversationAccess": ["read"],
+    "tools": ["clawslip_print"]
+  },
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
     "properties": {
-      "executable": { "type": "string", "description": "Absolute path to clawslip.exe" }
+      "mode": {
+        "type": "string",
+        "enum": ["auto", "node", "local"],
+        "default": "auto",
+        "description": "Delivery mode: auto prefers a connected remote ClawSlip Node, then falls back to local executable."
+      },
+      "nodeId": {
+        "type": "string",
+        "description": "Optional ClawSlip Node deviceId or displayName when multiple print nodes are paired."
+      },
+      "autoNotify": {
+        "type": "boolean",
+        "default": true,
+        "description": "Automatically send a short done/error slip when an agent run ends."
+      },
+      "executable": {
+        "type": "string",
+        "description": "Optional absolute path to local clawslip.exe for local-only delivery."
+      }
     }
   }
 }

@@ -4,6 +4,6 @@ import { register } from "./notify.js";
 export default definePluginEntry({
   id: "clawslip",
   name: "ClawSlip",
-  description: "Notify the local Paperang P1 when an agent run ends.",
+  description: "Print short Paperang P1 notifications via remote ClawSlip Node or local CLI.",
   register,
 });
