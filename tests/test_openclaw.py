@@ -132,6 +132,14 @@ class OpenClawUnitTests(unittest.TestCase):
         )
         self.assertEqual(openclaw._candidate_url_for_attempt(cfg, 2), cfg["url"])
 
+    @patch("clawslip.openclaw.load_config", side_effect=RuntimeError("DPAPI unavailable"))
+    def test_node_reports_config_decryption_failure(self, _load):
+        statuses = []
+        node = openclaw.OpenClawNode(on_status=lambda state, detail: statuses.append((state, detail)))
+        node.run_forever()
+        self.assertEqual(node.state, "error")
+        self.assertIn("DPAPI unavailable", statuses[-1][1])
+
     def test_handle_invoke_sanitizes_status_and_print(self):
         res_status = openclaw.handle_invoke(
             "clawslip.status",

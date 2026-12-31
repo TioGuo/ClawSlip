@@ -872,7 +872,7 @@ class OpenClawNode:
         while not self._stop.is_set():
             try:
                 cfg = load_config()
-            except service.ERRORS as exc:
+            except (*service.ERRORS, RuntimeError) as exc:
                 self._emit_status("error", str(exc))
                 return
             if cfg is None:

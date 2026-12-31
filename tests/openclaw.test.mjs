@@ -192,7 +192,7 @@ test("auto mode falls back locally with structured node.list diagnostics", async
           return true;
         },
         async request() {
-          throw new Error("timeout token=secret-token");
+          return { ok: false, error: { message: "timeout token=secret-token" } };
         },
       },
     },
