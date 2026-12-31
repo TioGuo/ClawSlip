@@ -2,11 +2,10 @@
 
 ClawSlip targets Windows x64 with Python 3.12. Runtime dependencies are exact-pinned in `requirements.txt`, and `requirements.lock` records the resolved runtime tree with distribution hashes. The lock was generated with `uv pip compile` against the official PyPI index for `x86_64-pc-windows-msvc`.
 
-For a development or build environment, install `requirements-dev.txt`. It layers the runtime lock with the exact PyInstaller and Ruff versions used by the portable build and checks.
+For a development or build environment, install `requirements-dev.txt`. It points to a full development lock containing the runtime tree plus the exact PyInstaller, Ruff, and build-tool transitive dependencies.
 
 ```powershell
 uv venv .venv
-uv pip sync --python .venv\Scripts\python.exe requirements.lock
 uv pip install --python .venv\Scripts\python.exe -r requirements-dev.txt
 ```
 
@@ -18,7 +17,7 @@ uv pip install --python .venv\Scripts\python.exe -r requirements-dev.txt
 | cryptography | 51.0.1 | Current compatible release, above the previous `<50` ceiling and after the 50.0.0 security fixes |
 | pywin32 | 312 | Current Windows release used by USB, tray, and native window integration |
 | websockets | 16.1.1 | Latest 16.x release retained to avoid an unreviewed 17.x sync API change |
-| PyInstaller | 6.22.3 | Reproducible portable build tool |
+| PyInstaller | 6.22.3 | Reproducible portable build tool, locked with its transitive dependencies |
 | Ruff | 0.17.8 | Reproducible lint tool |
 
 ## Unresolved advisory

@@ -1,4 +1,2 @@
 # Reproducible Windows x64 / Python 3.12 development and build environment.
--r requirements.lock
-pyinstaller==6.22.3
-ruff==0.17.8
+-r requirements-dev.lock
