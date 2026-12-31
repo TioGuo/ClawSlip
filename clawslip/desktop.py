@@ -1,13 +1,14 @@
 """Windows desktop client for local printing and optional Orca monitoring."""
 
 import tkinter as tk
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from tkinter import filedialog, ttk
+from tkinter import filedialog, messagebox, ttk
 
 from PIL import Image, ImageTk
 
-from clawslip import service
+from clawslip import openclaw, service
 from clawslip.devices import discover, scan
 from clawslip.orca import Monitor
 from clawslip.protocol import PROTOCOLS
@@ -57,6 +58,7 @@ class App:
         root.configure(bg=WHITE)
         self.pool = ThreadPoolExecutor(max_workers=1)
         self.monitor = None
+        self.openclaw_node = None
         self.tray = None
         self.busy = False
         self.brand = logo(BRAND / "png/clawslip-horizontal.png", 180)
@@ -91,7 +93,7 @@ class App:
             ).place(x=x, y=30, width=width, height=36)
         self.canvas = tk.Canvas(self.right, bg=CREAM, highlightthickness=0)
         self.canvas.place(x=0, y=84, width=460, height=474)
-        tk.Label(self.right, image=self.studio, bg=CREAM).place(x=178, y=595)
+        tk.Label(self.right, image=self.studio, bg=CREAM).place(x=318, y=585)
         self.label(34, 103, "打印机", 16, True)
         self.search = self.button(248, 97, 122, "扫描蓝牙", self.scan)
         self.reload = self.button(384, 97, 72, "刷新", self.refresh)
@@ -144,6 +146,11 @@ class App:
         self.status = self.label(34, 591, "", 14, False, MUTED)
         self.status.configure(wraplength=420, justify="left", anchor="nw")
         self.status.place_configure(width=422, height=60)
+        self.remote_button = self.button(
+            528, 578, 206, "远程 OpenClaw", self.show_remote
+        )
+        self.remote_panel = tk.Frame(root, bg=CREAM)
+        self.remote_controls()
         self.device.bind("<<ComboboxSelected>>", self.select_device)
         self.device.bind("<KeyRelease>", self.select_device)
         root.protocol("WM_DELETE_WINDOW", self.hide)
@@ -157,6 +164,7 @@ class App:
             self.device.set(PREVIEW)
             self.protocol.current(0)
             self.report(str(exc), True)
+        self.refresh_openclaw()
         self.preview()
 
     def label(self, x, y, text, size=15, bold=False, color=INK, parent=None):
@@ -173,9 +181,11 @@ class App:
         widget.place(x=x, y=y)
         return widget
 
-    def button(self, x, y, width, text, command, bg=LIGHT, fg=INK, height=34):
+    def button(
+        self, x, y, width, text, command, bg=LIGHT, fg=INK, height=34, parent=None
+    ):
         widget = tk.Button(
-            self.root,
+            parent or self.root,
             text=text,
             command=command,
             bg=bg,
@@ -210,6 +220,174 @@ class App:
             self.report("剪贴板暂不可用，请稍后重试。", True)
             return
         self.report("已复制。粘贴给 AI，即可让它安装 ClawSlip CLI 和 Skill。")
+
+    def remote_controls(self):
+        panel = self.remote_panel
+        self.label(38, 40, "远程 OpenClaw", 21, True, parent=panel)
+        self.button(326, 36, 96, "返回预览", self.hide_remote, WHITE, parent=panel)
+        self.label(38, 110, "01   在服务器启用 ClawSlip 扩展", 16, True, parent=panel)
+        self.label(
+            38,
+            148,
+            "在 Gateway 所在机器运行以下命令获取设置码。",
+            14,
+            False,
+            MUTED,
+            panel,
+        )
+        self.label(
+            38, 180, "openclaw qr --limited --setup-code-only", 15, True, parent=panel
+        )
+        self.label(38, 247, "02   在这里粘贴设置码", 16, True, parent=panel)
+        self.remote_code = tk.Entry(
+            panel, show="●", font=font(14), relief="flat", bg=WHITE, fg=INK
+        )
+        self.remote_code.place(x=38, y=288, width=246, height=40)
+        self.remote_code.bind("<Return>", lambda _: self.remote_pair.invoke())
+        self.remote_pair = self.button(
+            294, 288, 128, "配对并连接", self.pair_openclaw, INK, WHITE, 40, panel
+        )
+        self.label(
+            38,
+            347,
+            "仅连接你信任的服务器。设置码请勿发给 AI。",
+            14,
+            False,
+            MUTED,
+            panel,
+        )
+        self.label(38, 414, "打印节点", 16, True, parent=panel)
+        self.remote_status = self.label(38, 453, "", 14, False, MUTED, panel)
+        self.remote_status.configure(wraplength=380, anchor="nw", justify="left")
+        self.remote_status.place_configure(width=384, height=87)
+        self.remote_toggle = self.button(
+            38, 548, 184, "连接节点", self.toggle_openclaw, WHITE, parent=panel
+        )
+        self.remote_clear = self.button(
+            238, 548, 184, "清除配对", self.clear_openclaw, WHITE, RED, parent=panel
+        )
+        self.remote_updates = deque()
+        self.remote_task = None
+        self.remote_timer = None
+
+    def show_remote(self):
+        self.remote_panel.place(x=490, y=0, width=460, height=660)
+        self.remote_panel.lift()
+        self.remote_code.focus_set()
+
+    def hide_remote(self):
+        self.remote_code.delete(0, "end")
+        self.remote_panel.place_forget()
+
+    def refresh_openclaw(self):
+        try:
+            info = openclaw.public_status()
+        except service.ERRORS as exc:
+            self.remote_status.configure(text=str(exc), fg=RED)
+            return
+        state = "未配对"
+        if info["configured"]:
+            state = "已配对" if info["paired"] else "已保存设备身份"
+            state += "  ·  " + info["displayName"] + "\n" + info["url"]
+        self.remote_status.configure(text=state, fg=MUTED)
+        self.remote_clear.configure(
+            state="normal" if info["configured"] else "disabled"
+        )
+        self.remote_toggle.configure(
+            state="normal" if info["configured"] else "disabled", text="连接节点"
+        )
+        self.remote_button.configure(text="远程 OpenClaw")
+        self.remote_pair.configure(state="normal")
+
+    def pair_openclaw(self):
+        code = self.remote_code.get().strip()
+        if not code:
+            self.remote_status.configure(text="请先粘贴 OpenClaw 设置码。", fg=RED)
+            return
+        self.remote_code.delete(0, "end")
+        self.remote_status.configure(text="正在验证设置码…", fg=MUTED)
+        self.remote_task = self.pool.submit(openclaw.pair_node, setup_code=code)
+        self.poll_remote()
+
+    def toggle_openclaw(self):
+        if self.openclaw_node:
+            self.remote_task = self.pool.submit(self.openclaw_node.stop)
+            self.remote_status.configure(text="正在断开…", fg=MUTED)
+            return
+        try:
+            self.openclaw_node = openclaw.OpenClawNode(
+                on_status=lambda state, detail: self.remote_updates.append(
+                    (state, detail)
+                ),
+                on_event=self.remote_event,
+            )
+            self.openclaw_node.start()
+        except openclaw.OPENCLAW_ERRORS as exc:
+            self.openclaw_node = None
+            self.remote_status.configure(text=str(exc), fg=RED)
+            return
+        self.remote_toggle.configure(text="断开节点")
+        self.poll_remote()
+
+    def remote_event(self, record):
+        if record["command"] == "clawslip.print":
+            status = record["result"].get("status")
+            detail = {"preview": "已保存远程预览", "sent": "打印机已应答"}.get(
+                status, "发送失败，请检查设备"
+            )
+            self.remote_updates.append(("connected", detail))
+
+    def poll_remote(self):
+        self.remote_timer = None
+        self.remote_pair.configure(state="disabled")
+        self.remote_clear.configure(state="disabled")
+        if self.remote_task:
+            self.remote_toggle.configure(state="disabled")
+            if self.remote_task.done():
+                task, self.remote_task = self.remote_task, None
+                self.openclaw_node = None
+                self.remote_updates.clear()
+                self.refresh_openclaw()
+                if task.exception():
+                    self.remote_status.configure(text=str(task.exception()), fg=RED)
+                elif task.result():
+                    if task.result()["status"] == "pairing":
+                        self.remote_status.configure(text=task.result()["detail"])
+                    else:
+                        self.toggle_openclaw()
+                return
+        elif self.openclaw_node:
+            running = self.openclaw_node.is_running()
+            if not running:
+                self.openclaw_node = None
+                self.refresh_openclaw()
+            while self.remote_updates:
+                state, detail = self.remote_updates.popleft()
+                label = {
+                    "connected": "在线",
+                    "connecting": "连接中",
+                    "pairing": "待批准",
+                    "error": "连接失败",
+                    "disconnected": "已断开",
+                }.get(state, state)
+                self.remote_button.configure(text="OpenClaw  ·  " + label)
+                self.remote_status.configure(
+                    text=detail, fg=RED if state == "error" else MUTED
+                )
+            if not running:
+                return
+        self.remote_timer = self.root.after(150, self.poll_remote)
+
+    def clear_openclaw(self):
+        if not messagebox.askyesno(
+            "清除配对", "删除本机节点身份？再次连接需要新的设置码。", parent=self.root
+        ):
+            return
+        try:
+            openclaw.clear_config()
+            self.refresh_openclaw()
+        except service.ERRORS as exc:
+            self.remote_status.configure(text=str(exc), fg=RED)
 
     def update_action(self, *_):
         self.send.configure(
@@ -452,6 +630,11 @@ class App:
         if self.monitor:
             self.monitor.stop()
         self.monitor = None
+        if self.remote_timer:
+            self.root.after_cancel(self.remote_timer)
+        if self.openclaw_node and not self.remote_task:
+            self.openclaw_node.stop()
+        self.openclaw_node = None
         self.pool.shutdown(wait=False, cancel_futures=True)
         self.root.destroy()
 
