@@ -87,9 +87,13 @@ class Monitor:
             if old is None or old == state:
                 continue
             if state == "done":
-                yield submit("done", f"{name} 本轮已结束，请查看结果。", "Orca")
+                receipt = submit("done", f"{name} 本轮已结束，请查看结果。", "Orca")
+                receipt["event"] = "done"
+                yield receipt
             elif state in ("blocked", "waiting") and old not in ("blocked", "waiting"):
-                yield submit("waiting", f"{name} 需要你处理，请返回会话。", "Orca")
+                receipt = submit("waiting", f"{name} 需要你处理，请返回会话。", "Orca")
+                receipt["event"] = "waiting"
+                yield receipt
 
 
 def watch(folder):

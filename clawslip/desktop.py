@@ -1,4 +1,4 @@
-"""Windows desktop client for local printing and optional Orca monitoring."""
+"""Windows desktop client for printing, Orca monitoring and remote OpenClaw."""
 
 import tkinter as tk
 from collections import deque
@@ -6,7 +6,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from PIL import Image, ImageTk
+import win32con as wc
+import win32gui as gui
+from PIL import Image, ImageDraw, ImageTk
 
 from clawslip import openclaw, service
 from clawslip.devices import discover, scan
@@ -18,8 +20,8 @@ from clawslip.tray import Tray, restore_existing
 INK = "#0A2038"
 RED = "#E4382E"
 MUTED = "#536579"
-LIGHT = "#F0F3F6"
-CREAM = "#FFF6E5"
+LIGHT = "#F1F4F8"
+CREAM = "#FAF3E9"
 WHITE = "#FFFFFF"
 PREVIEW = "仅预览 · 不连接打印机"
 AUTO = "自动识别"
@@ -54,58 +56,52 @@ class App:
         root.title("ClawSlip  ·  小票蟹")
         root.iconbitmap(str(BRAND / "web/favicon.ico"))
         root.geometry("950x660")
-        root.resizable(False, False)
         root.configure(bg=WHITE)
         self.pool = ThreadPoolExecutor(max_workers=1)
         self.monitor = None
         self.openclaw_node = None
         self.tray = None
         self.busy = False
-        self.brand = logo(BRAND / "png/clawslip-horizontal.png", 180)
-        self.studio = logo(BRAND.parent / "youtiaostudio/youtiaostudio.png", 104)
-        tk.Label(root, image=self.brand, bg=WHITE).place(x=32, y=24)
-        self.button(222, 29, 140, "复制安装提示词", self.copy_prompt)
+        self.header()
         self.right = tk.Frame(root, bg=CREAM)
-        self.right.place(x=490, y=0, width=460, height=660)
-        self.label(38, 35, "打印预览", 19, True, parent=self.right)
-        self.label(134, 40, "P1  /  384 点", 14, True, MUTED, self.right)
+        self.right.place(x=490, y=68, width=460, height=592)
+        self.label(38, 26, "打印预览", 18, True, parent=self.right)
+        self.label(130, 31, "P1  /  384 点", 13, False, MUTED, self.right)
         self.orientation = tk.StringVar(value="normal")
+        self.directions = []
         for x, title, value, width in (
-            (243, "正向", "normal", 72),
-            (316, "反向 180°", "reverse", 106),
+            (252, "正向", "normal", 68),
+            (324, "反向 180°", "reverse", 98),
         ):
-            tk.Radiobutton(
-                self.right,
-                text=title,
-                value=value,
-                variable=self.orientation,
-                indicatoron=False,
-                relief="flat",
-                offrelief="flat",
-                borderwidth=0,
-                bg=WHITE,
-                fg=INK,
-                selectcolor="#FFD3BF",
-                activebackground="#FFE0D0",
-                font=font(14, True),
-                cursor="hand2",
-                command=self.preview,
-            ).place(x=x, y=30, width=width, height=36)
+            button = self.button(
+                x,
+                20,
+                width,
+                title,
+                lambda v=value: self.rotate(v),
+                WHITE,
+                parent=self.right,
+            )
+            self.directions.append((button, value))
         self.canvas = tk.Canvas(self.right, bg=CREAM, highlightthickness=0)
-        self.canvas.place(x=0, y=84, width=460, height=474)
-        tk.Label(self.right, image=self.studio, bg=CREAM).place(x=318, y=585)
-        self.label(34, 103, "打印机", 16, True)
-        self.search = self.button(248, 97, 122, "扫描蓝牙", self.scan)
-        self.reload = self.button(384, 97, 72, "刷新", self.refresh)
-        self.device = self.combo(34, 139, 422, (), editable=True)
-        self.protocol = self.combo(34, 184, 126, [AUTO, *PROTOCOLS])
-        self.connect = self.button(172, 184, 132, "连接", self.probe)
-        self.persist = self.button(316, 184, 140, "保存为默认", self.save)
-        self.label(34, 247, "小票内容", 16, True)
-        self.kind = self.combo(34, 282, 160, list(TYPES.values()))
+        self.canvas.place(x=0, y=66, width=460, height=466)
+        self.studio = logo(BRAND.parent / "youtiaostudio/youtiaostudio.png", 105)
+        tk.Label(self.right, image=self.studio, bg=CREAM).place(x=176, y=543)
+        self.section(95, "打印机")
+        self.search = self.button(
+            272, 88, 106, "扫描蓝牙", self.scan, "#FFF0EB", "#C63928"
+        )
+        self.reload = self.button(388, 88, 68, "刷新", self.refresh)
+        self.device = self.combo(34, 132, 422, (), editable=True)
+        self.protocol = self.combo(34, 177, 126, [AUTO, *PROTOCOLS])
+        self.connect = self.button(172, 177, 132, "连接", self.probe)
+        self.persist = self.button(316, 177, 140, "保存为默认", self.save)
+        self.section(241, "小票内容")
+        self.kind = self.combo(34, 276, 160, list(TYPES.values()))
         self.kind.current(0)
         self.kind.bind("<<ComboboxSelected>>", self.preview)
         self.agent = tk.StringVar(value="Orca")
+        self.field(206, 276, 250, 34)
         tk.Entry(
             root,
             textvariable=self.agent,
@@ -114,7 +110,7 @@ class App:
             bg=LIGHT,
             relief="flat",
             highlightthickness=0,
-        ).place(x=210, y=282, width=246, height=34)
+        ).place(x=222, y=276, width=222, height=34)
         self.body = tk.Text(
             root,
             font=font(16),
@@ -126,20 +122,39 @@ class App:
             pady=10,
             undo=True,
         )
-        self.body.place(x=34, y=329, width=422, height=101)
+        self.field(34, 322, 422, 98)
+        self.body.place(x=37, y=325, width=416, height=92)
+        self.body.lift()
         self.body.insert("1.0", "测试通过，构建包已生成。")
         self.body.bind("<<Modified>>", self.changed)
         self.agent.trace_add("write", self.preview)
-        self.button(34, 448, 156, "导出 PNG", self.export, height=45)
+        self.button(34, 434, 156, "导出 PNG", self.export, height=45)
         self.send = self.button(
-            204, 448, 252, "保存预览", self.print_now, INK, WHITE, 45
+            204, 434, 252, "保存预览", self.print_now, INK, WHITE, 45
         )
-        self.label(34, 510, "Orca 工作区", 16, True)
+        self.section(507, "Orca 工作区")
         self.autostart_off = service.home() / "orca-autostart.off"
         self.autostart = tk.BooleanVar(value=not self.autostart_off.exists())
+        self.switch_images = []
+        for color, x in (("#C2CCD6", 2), ("#168569", 14)):
+            switch = Image.new("RGBA", (90, 54))
+            pen = ImageDraw.Draw(switch)
+            pen.rounded_rectangle((0, 0, 89, 53), 27, fill=color)
+            pen.ellipse((3 * x, 6, 3 * x + 41, 47), fill=WHITE)
+            self.switch_images.append(
+                ImageTk.PhotoImage(switch.resize((30, 18), Image.Resampling.LANCZOS))
+            )
         tk.Checkbutton(
             root,
-            text="打开时监听",
+            text="  打开时监听",
+            image=self.switch_images[0],
+            selectimage=self.switch_images[1],
+            compound="left",
+            indicatoron=False,
+            relief="flat",
+            offrelief="flat",
+            selectcolor=WHITE,
+            bd=0,
             variable=self.autostart,
             command=self.save_autostart,
             font=font(14),
@@ -147,9 +162,9 @@ class App:
             fg=MUTED,
             activebackground=WHITE,
             cursor="hand2",
-        ).place(x=144, y=507, height=30)
-        self.workspace = self.label(253, 512, "未监听", 13, False, MUTED)
-        self.workspace.place_configure(width=203)
+        ).place(x=156, y=504, height=30)
+        self.workspace = self.label(278, 510, "未监听", 13, False, MUTED)
+        self.workspace.place_configure(width=178)
         self.workspace.configure(anchor="e")
         self.folder = None
         self.scope = self.combo(34, 540, 263, [ALL_LOCAL, CHOOSE_FOLDER])
@@ -159,9 +174,6 @@ class App:
         self.status = self.label(34, 591, "", 14, False, MUTED)
         self.status.configure(wraplength=420, justify="left", anchor="nw")
         self.status.place_configure(width=422, height=60)
-        self.remote_button = self.button(
-            528, 578, 206, "远程 OpenClaw", self.show_remote
-        )
         self.remote_panel = tk.Frame(root, bg=CREAM)
         self.remote_controls()
         self.device.bind("<<ComboboxSelected>>", self.select_device)
@@ -178,6 +190,126 @@ class App:
             self.protocol.current(0)
             self.report(str(exc), True)
         self.refresh_openclaw()
+        self.preview()
+
+    def header(self):
+        # The Tk wrapper retains its native taskbar entry, system menu and Alt+F4.
+        root = self.root
+        bar = tk.Frame(root, bg=WHITE)
+        bar.place(x=0, y=0, width=950, height=67)
+        self.brand = logo(BRAND / "png/clawslip-horizontal.png", 148)
+        mark = tk.Label(bar, image=self.brand, bg=WHITE, bd=0)
+        mark.place(x=30, rely=0.5, anchor="w")
+        for area in (bar, mark):
+            area.bind("<ButtonPress-1>", self.drag)
+        self.button(346, 16, 140, "复制安装提示词", self.copy_prompt, WHITE, MUTED)
+        self.remote_button = self.button(
+            496, 16, 159, "远程 OpenClaw", self.show_remote
+        )
+        tk.Frame(root, bg="#E7EBF0").place(x=0, y=67, width=950, height=1)
+        tk.Frame(root, bg="#E7EBF0").place(x=795, y=22, width=1, height=22)
+        for x, symbol, action in [
+            (813, "min", root.iconify),
+            (874, "close", self.hide),
+        ]:
+            icon = tk.Canvas(bar, bg=WHITE, highlightthickness=0, cursor="hand2")
+            icon.place(x=x, y=14, width=50, height=38)
+            if symbol == "min":
+                icon.create_line(19, 19, 32, 19, fill=INK, width=1)
+            else:
+                icon.create_line(20, 14, 30, 24, fill=INK, width=1)
+                icon.create_line(20, 24, 30, 14, fill=INK, width=1)
+            hover = LIGHT if symbol == "min" else "#FFE0D8"
+            icon.bind("<Enter>", lambda e, c=hover: e.widget.configure(bg=c))
+            icon.bind("<Leave>", lambda e: e.widget.configure(bg=WHITE))
+            icon.bind("<ButtonRelease-1>", lambda _, fn=action: fn())
+        root.bind("<Map>", self.style_window, add="+")
+        style = ttk.Style(root)
+        style.theme_use("clam")
+        style.configure(
+            "TCombobox",
+            padding=(4, 2),
+            arrowsize=14,
+            foreground=INK,
+            arrowcolor=MUTED,
+            bordercolor=LIGHT,
+            lightcolor=LIGHT,
+            darkcolor=LIGHT,
+            fieldbackground=LIGHT,
+            background=LIGHT,
+        )
+        for option, color in (
+            ("fieldbackground", LIGHT),
+            ("background", LIGHT),
+            ("foreground", INK),
+            ("bordercolor", LIGHT),
+            ("selectbackground", LIGHT),
+            ("selectforeground", INK),
+        ):
+            style.map(
+                "TCombobox",
+                **{
+                    option: [
+                        ("disabled", color),
+                        ("readonly", color),
+                        ("!disabled", color),
+                    ]
+                },
+            )
+        root.option_add("*TCombobox*Listbox.font", font(14))
+
+    def style_window(self, event):
+        if event.widget is not self.root:
+            return
+        self.root.after_idle(self.fit_window)
+
+    def fit_window(self):
+        hwnd = gui.GetParent(self.root.winfo_id())
+        style = gui.GetWindowLong(hwnd, wc.GWL_STYLE)
+        if style & wc.WS_CAPTION:
+            gui.SetWindowLong(hwnd, wc.GWL_STYLE, style & ~(wc.WS_CAPTION | wc.WS_THICKFRAME | wc.WS_MAXIMIZEBOX))
+        if gui.GetClientRect(hwnd)[2:] != (950, 660) or style & wc.WS_CAPTION:
+            gui.SetWindowPos(
+                hwnd,
+                0,
+                0,
+                0,
+                950,
+                660,
+                wc.SWP_FRAMECHANGED
+                | wc.SWP_NOMOVE
+                | wc.SWP_NOZORDER
+                | wc.SWP_NOACTIVATE,
+            )
+
+    def drag(self, _event):
+        gui.ReleaseCapture()
+        gui.SendMessage(
+            gui.GetParent(self.root.winfo_id()), wc.WM_NCLBUTTONDOWN, wc.HTCAPTION, 0
+        )
+
+    def section(self, y, title):
+        tk.Frame(self.root, bg="#FF5648").place(x=34, y=y + 4, width=4, height=15)
+        self.label(47, y, title, 17, True)
+
+    def field(self, x, y, width, height):
+        image = self.rounded(width, height, LIGHT)
+        widget = tk.Label(self.root, image=image, bg=WHITE, bd=0)
+        widget.image = image
+        widget.place(x=x, y=y, width=width, height=height)
+
+    @staticmethod
+    def rounded(width, height, color):
+        image = Image.new("RGBA", (width * 3, height * 3))
+        ImageDraw.Draw(image).rounded_rectangle(
+            (0, 0, width * 3 - 1, height * 3 - 1), 24, fill=color
+        )
+        return ImageTk.PhotoImage(
+            image.resize((width, height), Image.Resampling.LANCZOS)
+        )
+
+    def rotate(self, value):
+        self.orientation.set(value)
         self.preview()
 
     def label(self, x, y, text, size=15, bold=False, color=INK, parent=None):
@@ -197,29 +329,58 @@ class App:
     def button(
         self, x, y, width, text, command, bg=LIGHT, fg=INK, height=34, parent=None
     ):
+        box = parent or self.root
+        base = box.cget("bg")
         widget = tk.Button(
-            parent or self.root,
+            box,
             text=text,
             command=command,
-            bg=bg,
-            fg=fg,
-            activebackground="#FF493E",
-            activeforeground=WHITE,
-            font=font(15, True),
+            bg=base,
+            activebackground=base,
+            bd=0,
+            highlightthickness=0,
+            compound="center",
             relief="flat",
             cursor="hand2",
+            disabledforeground="#98A4B1",
+            font=font(15 if height > 40 else 14, True),
         )
+        widget.faces = {}
+        for color, ink in ((bg, fg), (INK, WHITE)):
+            hover = (
+                "#1D3C5B"
+                if color == INK
+                else "#E4EAF2"
+                if color != "#FFF0EB"
+                else "#FFE0D5"
+            )
+            widget.faces[color] = (
+                self.rounded(width, height, color),
+                self.rounded(width, height, hover),
+                ink,
+            )
+        self.button_color(widget, bg)
+        widget.bind("<Enter>", lambda _: widget.configure(image=widget.face[1]))
+        widget.bind("<Leave>", lambda _: widget.configure(image=widget.face[0]))
         widget.place(x=x, y=y, width=width, height=height)
         return widget
 
+    @staticmethod
+    def button_color(widget, bg):
+        widget.face = widget.faces[bg]
+        widget.configure(
+            image=widget.face[0], fg=widget.face[2], activeforeground=widget.face[2]
+        )
+
     def combo(self, x, y, width, values, editable=False):
+        self.field(x, y, width, 34)
         widget = ttk.Combobox(
             self.root,
             values=values,
             font=font(),
             state="normal" if editable else "readonly",
         )
-        widget.place(x=x, y=y, width=width, height=34)
+        widget.place(x=x + 6, y=y + 3, width=width - 12, height=28)
         return widget
 
     def report(self, text, error=False):
@@ -284,7 +445,10 @@ class App:
         self.remote_timer = None
 
     def show_remote(self):
-        self.remote_panel.place(x=490, y=0, width=460, height=660)
+        if self.remote_panel.winfo_manager():
+            self.hide_remote()
+            return
+        self.remote_panel.place(x=490, y=68, width=460, height=592)
         self.remote_panel.lift()
         self.remote_code.focus_set()
 
@@ -464,16 +628,23 @@ class App:
             self.preview()
 
     def preview(self, *_):
+        for button, value in self.directions:
+            self.button_color(button, INK if self.orientation.get() == value else WHITE)
         self.canvas.delete("all")
+        for x in range(10, 460, 20):
+            for row in range(12, 462, 20):
+                self.canvas.create_oval(
+                    x, row, x + 2, row + 2, outline="", fill="#E7D9C6"
+                )
         try:
             paper = render(*self.content(), orientation=self.orientation.get())
         except service.ERRORS as exc:
             self.canvas.create_text(230, 218, text=str(exc), fill=RED, font=font())
             return
         self.photo = ImageTk.PhotoImage(paper)
-        y = (454 - paper.height) // 2
+        y = (446 - paper.height) // 2
         self.canvas.create_rectangle(
-            42, y + 6, 426, y + paper.height + 26, fill="#EFDDBC", outline=""
+            42, y + 6, 426, y + paper.height + 26, fill="#EADDC9", outline=""
         )
         self.canvas.create_rectangle(
             38, y, 422, y + paper.height + 20, fill=WHITE, outline=""
@@ -562,7 +733,9 @@ class App:
             self.report(str(self.folder))
 
     def monitor_state(self, text):
-        self.workspace.configure(text=text)
+        self.workspace.configure(
+            text=text, fg="#12745B" if text.startswith("监听中") else MUTED
+        )
         if self.tray:
             self.tray.update(text)
 
@@ -570,6 +743,15 @@ class App:
         self.enable_tray()
         if self.autostart.get() and self.monitor is None:
             self.toggle_monitor()
+        try:
+            config = service.load()
+        except service.ERRORS:
+            return
+        if config["device"] != "preview":
+            self.report("正在自动连接已保存的打印机…")
+            self.start(service.connect, config["device"], config["protocol"])
+        if openclaw.load_config() is not None:
+            self.start_openclaw_node()
 
     def save_autostart(self):
         try:
@@ -594,8 +776,8 @@ class App:
             self.monitor = None
             self.scope.configure(state="readonly")
             self.toggle.configure(text="开始监听")
-            self.monitor_state("未监听")
-            self.report("已停止监听，已开始的发送会继续。")
+            self.monitor_state("已手动暂停")
+            self.report("已手动暂停 Orca 监听，已开始的发送会继续。")
             return
         try:
             output = service.load()["device"]
@@ -635,7 +817,12 @@ class App:
             self.report("Orca 已恢复连接。")
         self.monitor_state(f"监听中 · {monitor.workspace_count} 个工作区")
         if future.result():
-            self.report("Orca 提醒已处理  " + future.result()[-1]["status"])
+            receipt = future.result()[-1]
+            event = {
+                "done": "会话已完成",
+                "waiting": "会话等待处理",
+            }.get(receipt.get("event"), "会话状态已更新")
+            self.report(f"Orca {event}，小票已处理  {receipt['status']}")
         self.root.after(5000, self.poll, monitor)
 
     def enable_tray(self):
@@ -645,7 +832,7 @@ class App:
             self.report(f"系统托盘不可用，关闭窗口将退出。{exc}", True)
             return
         self.tray.update("未监听")
-        self.button(372, 29, 84, "后台运行", self.hide)
+        self.button(665, 16, 106, "后台运行", self.hide, WHITE, MUTED)
 
     def hide(self):
         if self.tray:
