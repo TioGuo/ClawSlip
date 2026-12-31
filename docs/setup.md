@@ -84,13 +84,24 @@ USB 使用系统 usbprint.sys 双向接口，筛选 VID 4348、PID 5584。该标
 
 ## OpenClaw
 
-可选扩展在 `integrations/openclaw`。需要一个支持 [agent_end 插件钩子](https://docs.openclaw.ai/plugins/hooks) 的本机 OpenClaw Gateway。按宿主版本检查插件许可和会话读权限。扩展只取 success 布尔值，发送固定文本，不传递 messages、error 或个人路径。开启后每轮都会触发。
+可选扩展在 `integrations/openclaw`。桌面端可以把当前 Windows 电脑注册为 `ClawSlip P1` Node，让远程 OpenClaw Gateway 通过出站 WebSocket 调用本机打印机。Gateway 不需要访问 USB、蓝牙或 Windows 监听端口。扩展只取 success 布尔值，自动提醒发送固定文本，不传递 messages、error 或个人路径。
 
-1. 在便携包根目录执行 `openclaw plugins install .\integrations\openclaw`。宿主要求审查权限时，按实际信任范围决定是否启用。
-2. 在 OpenClaw 的 `plugins.entries.clawslip.config.executable` 设置为 CLI 的绝对路径，或给 Gateway 进程设置 `CLAWSLIP_EXE`。确保它使用和桌面相同的 Windows 账户与配置目录。
-3. 按宿主要求启用扩展并重启 Gateway。用默认预览模式执行一轮，查看 latest.png。接入结束回调后，Skill 只处理审批、提问和主动打印。
+1. 在便携包根目录执行 `openclaw plugins install .\integrations\openclaw`。宿主要求审查权限时，按实际信任范围决定是否启用，并允许 `conversationAccess: read`。若宿主阻止 typed `agent_end` hook，在 `plugins.entries.clawslip.hooks` 中设置 `allowConversationAccess: true`。
+2. 在服务器上运行 `openclaw qr --limited --setup-code-only`，复制输出的设置码。也可以在受信任的 Gateway 上使用 `--url` 和临时 bootstrap token 生成设置码。
+3. 打开 Windows 客户端的「远程 OpenClaw」，粘贴设置码并点击「配对并连接」。Gateway 需要人工批准设备时，先批准设备，再点击「连接节点」。客户端会保存设备身份和 Gateway 地址，不保存 bootstrap token 明文。
+4. 在 OpenClaw 中把 Node 命令策略放行给 `clawslip.print` 和 `clawslip.status`。远程 Agent 可使用 `clawslip_print`，传入 `kind`、`message`、可选 `agent`、`orientation` 和 `preview`。小票仍只打印短摘要。
+5. 用 `clawslip_print` 设置 `preview: true` 做一次无纸验证，再按需开启自动结束提醒。接入结束回调后，Skill 只处理审批、提问和主动打印，避免完成/报错重复出纸。
 
-当前仅做了回调测试，实际安装和授权流程依赖宿主版本。远程 Gateway 不能直接访问这台电脑上的打印机。
+命令行也可以完成配对和常驻节点连接。
+
+```powershell
+.\clawslip.exe openclaw pair
+# 将设置码通过标准输入传入，或将其作为最后一个参数
+.\clawslip.exe openclaw run
+.\clawslip.exe openclaw status
+```
+
+`openclaw run` 会在断线后自动重连。节点只注册 `clawslip.print` 和 `clawslip.status`，拒绝其他命令。设置码、设备私钥和 device token 不会写入日志或小票。真实 Gateway 的审批界面与策略名称会随 OpenClaw 版本变化，按宿主版本核对后再启用。
 
 ## 设备协议与验证
 
