@@ -90,6 +90,37 @@ class OpenClawUnitTests(unittest.TestCase):
         sig = base64.urlsafe_b64decode(sig_b64 + "=" * (-len(sig_b64) % 4))
         Ed25519PublicKey.from_public_bytes(raw_pub).verify(sig, payload.encode("utf-8"))
 
+    def test_credentials_are_protected_and_ws_requires_explicit_opt_in(self):
+        identity = openclaw.generate_identity()
+        with self.assertRaises(ValueError):
+            openclaw.save_config(
+                {
+                    "url": "ws://gateway.example.test",
+                    "identity": identity,
+                    "token": "gateway-secret",
+                }
+            )
+
+        openclaw.save_config(
+            {
+                "url": "wss://gateway.example.test",
+                "identity": identity,
+                "token": "gateway-secret",
+                "deviceToken": "device-secret",
+            }
+        )
+        raw = (self.home / "openclaw.json").read_text("utf-8")
+        self.assertNotIn("gateway-secret", raw)
+        self.assertNotIn("device-secret", raw)
+        self.assertNotIn("BEGIN PRIVATE KEY", raw)
+        loaded = openclaw.load_config()
+        self.assertEqual(loaded["token"], "gateway-secret")
+        self.assertEqual(loaded["deviceToken"], "device-secret")
+        self.assertEqual(loaded["identity"]["privateKeyPem"], identity["privateKeyPem"])
+
+        with self.assertRaises(ValueError):
+            openclaw.pair_node(url="ws://gateway.example.test", token="gateway-secret")
+
     def test_handle_invoke_sanitizes_status_and_print(self):
         res_status = openclaw.handle_invoke(
             "clawslip.status",
@@ -245,7 +276,9 @@ class OpenClawUnitTests(unittest.TestCase):
             code = make_setup_code(
                 {"url": f"ws://127.0.0.1:{port}", "bootstrapToken": "boot-secret"}
             )
-            paired = run(parser().parse_args(["openclaw", "pair", code]))
+            paired = run(
+                parser().parse_args(["openclaw", "pair", code, "--allow-insecure"])
+            )
             self.assertEqual(paired["status"], "connected")
             self.assertTrue(paired["paired"])
             self.assertNotIn("dev-token-999", json.dumps(paired))
@@ -305,7 +338,9 @@ class OpenClawUnitTests(unittest.TestCase):
             thread.start()
             self.addCleanup(server.shutdown)
 
-            res = openclaw.pair_node(url=f"ws://127.0.0.1:{port}", token="gw-tok")
+            res = openclaw.pair_node(
+                url=f"ws://127.0.0.1:{port}", token="gw-tok", allow_insecure=True
+            )
             self.assertEqual(res["status"], "pairing")
             self.assertFalse(res["paired"])
             saved = openclaw.load_config()

@@ -32,6 +32,11 @@ def parser():
     oc_pair.add_argument("--url", help="手动指定 ws:// 或 wss:// Gateway 地址")
     oc_pair.add_argument("--token", help="手动指定 Gateway Token（搭配 --url）")
     oc_pair.add_argument("--tls-fingerprint", help="可选 SHA-256 TLS 证书指纹")
+    oc_pair.add_argument(
+        "--allow-insecure",
+        action="store_true",
+        help="允许带凭据的 ws:// Gateway，仅用于受控本地网络",
+    )
     oc_pair.add_argument("--name", help="显示在 OpenClaw 设备列表中的名称")
     oc_sub.add_parser("status", help="查看远程 OpenClaw 配对状态，不泄露凭据")
     oc_sub.add_parser("run", help="保持与远程 OpenClaw 的长连接并接收打印请求")
@@ -67,12 +72,17 @@ def _run_openclaw(args):
                 url=args.url,
                 token=args.token,
                 tls_fingerprint=args.tls_fingerprint,
+                allow_insecure=args.allow_insecure,
                 display_name=args.name,
             )
         code = args.setup_code
         if code in (None, "-"):
             code = sys.stdin.read()
-        return openclaw.pair_node(setup_code=code, display_name=args.name)
+        return openclaw.pair_node(
+            setup_code=code,
+            display_name=args.name,
+            allow_insecure=args.allow_insecure,
+        )
 
     node = openclaw.OpenClawNode(
         on_status=lambda state, detail: print(

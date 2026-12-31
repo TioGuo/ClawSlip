@@ -29,6 +29,8 @@ NODE_CAPS = ("clawslip",)
 NODE_COMMANDS = ("clawslip.print", "clawslip.status")
 DEFAULT_DISPLAY_NAME = "ClawSlip P1"
 PAIRING_PREFIX = "oc-pair://"
+DPAPI_PREFIX = "dpapi:v1:"
+LOCAL_SECRET_PREFIX = "local:v1:"
 RECONNECT_DELAYS = (2, 4, 8, 15, 30)
 OPENCLAW_ERRORS = (*service.ERRORS, WebSocketException, ssl.SSLError, RuntimeError)
 
@@ -216,6 +218,59 @@ def config_path():
     return service.home() / "openclaw.json"
 
 
+def _protect_secret(value: str) -> str:
+    if not isinstance(value, str):
+        raise TypeError("secret must be text")
+    raw = value.encode("utf-8")
+    if os.name == "nt":
+        try:
+            import win32crypt
+
+            protected = win32crypt.CryptProtectData(
+                raw, "ClawSlip OpenClaw credential", None, None, None, 0
+            )
+        except Exception as exc:
+            raise RuntimeError("Windows DPAPI is unavailable; refusing to store credentials") from exc
+        return DPAPI_PREFIX + base64.b64encode(protected).decode("ascii")
+    return LOCAL_SECRET_PREFIX + value
+
+
+def _unprotect_secret(value: str) -> str:
+    if not isinstance(value, str):
+        raise TypeError("secret must be text")
+    if value.startswith(DPAPI_PREFIX):
+        if os.name != "nt":
+            raise RuntimeError("DPAPI credential cannot be opened on this platform")
+        try:
+            import win32crypt
+
+            protected = base64.b64decode(value[len(DPAPI_PREFIX) :], validate=True)
+            _description, raw = win32crypt.CryptUnprotectData(protected, None, None, None, 0)
+            return raw.decode("utf-8")
+        except Exception as exc:
+            raise RuntimeError("无法解密 OpenClaw 凭据，请重新配对") from exc
+    if value.startswith(LOCAL_SECRET_PREFIX):
+        return value[len(LOCAL_SECRET_PREFIX) :]
+    return value
+
+
+def _decode_identity(raw: object) -> object:
+    if not isinstance(raw, dict):
+        return raw
+    identity = dict(raw)
+    private_key = identity.get("privateKeyPem")
+    if isinstance(private_key, str):
+        identity["privateKeyPem"] = _unprotect_secret(private_key)
+    return identity
+
+
+def _harden_config_file(path) -> None:
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
 def load_config() -> dict | None:
     path = config_path()
     try:
@@ -225,19 +280,34 @@ def load_config() -> dict | None:
     if not isinstance(raw, dict):
         raise TypeError("OpenClaw 配置文件已损坏")
     url = normalize_gateway_url(raw.get("url", ""))
-    identity = raw.get("identity")
+    identity = _decode_identity(raw.get("identity"))
     if not _valid_identity(identity):
         raise ValueError("OpenClaw 设备身份无效，请重新配对")
+    allow_insecure = raw.get("allowInsecure") is True
+    device_token = (
+        _unprotect_secret(raw["deviceToken"])
+        if isinstance(raw.get("deviceToken"), str) and raw["deviceToken"].strip()
+        else None
+    )
+    gateway_token = (
+        _unprotect_secret(raw["token"])
+        if isinstance(raw.get("token"), str) and raw["token"].strip()
+        else None
+    )
+    if url.startswith("ws://") and (device_token or gateway_token) and not allow_insecure:
+        raise ValueError("credential-bearing ws:// Gateway requires wss:// or explicit insecure opt-in")
     cfg: dict = {
         "url": url,
         "identity": identity,
         "displayName": (raw.get("displayName") or DEFAULT_DISPLAY_NAME).strip()[:64]
         or DEFAULT_DISPLAY_NAME,
     }
-    if isinstance(raw.get("deviceToken"), str) and raw["deviceToken"].strip():
-        cfg["deviceToken"] = raw["deviceToken"].strip()
-    if isinstance(raw.get("token"), str) and raw["token"].strip():
-        cfg["token"] = raw["token"].strip()
+    if device_token:
+        cfg["deviceToken"] = device_token.strip()
+    if gateway_token:
+        cfg["token"] = gateway_token.strip()
+    if allow_insecure:
+        cfg["allowInsecure"] = True
     fp = normalize_tls_fingerprint(raw.get("tlsFingerprint"))
     if fp:
         cfg["tlsFingerprint"] = fp
@@ -259,16 +329,25 @@ def save_config(cfg: dict) -> dict:
     identity = cfg.get("identity")
     if not _valid_identity(identity):
         raise ValueError("设备身份无效")
+    allow_insecure = cfg.get("allowInsecure") is True
+    gateway_token = cfg.get("token") if isinstance(cfg.get("token"), str) else None
+    device_token = cfg.get("deviceToken") if isinstance(cfg.get("deviceToken"), str) else None
+    if url.startswith("ws://") and (gateway_token or device_token) and not allow_insecure:
+        raise ValueError("credential-bearing ws:// Gateway requires wss:// or explicit insecure opt-in")
+    protected_identity = dict(identity)
+    protected_identity["privateKeyPem"] = _protect_secret(identity["privateKeyPem"])
     clean: dict = {
         "url": url,
-        "identity": identity,
+        "identity": protected_identity,
         "displayName": (cfg.get("displayName") or DEFAULT_DISPLAY_NAME).strip()[:64]
         or DEFAULT_DISPLAY_NAME,
     }
-    if isinstance(cfg.get("deviceToken"), str) and cfg["deviceToken"].strip():
-        clean["deviceToken"] = cfg["deviceToken"].strip()
-    if isinstance(cfg.get("token"), str) and cfg["token"].strip():
-        clean["token"] = cfg["token"].strip()
+    if device_token and device_token.strip():
+        clean["deviceToken"] = _protect_secret(device_token.strip())
+    if gateway_token and gateway_token.strip():
+        clean["token"] = _protect_secret(gateway_token.strip())
+    if allow_insecure:
+        clean["allowInsecure"] = True
     fp = normalize_tls_fingerprint(cfg.get("tlsFingerprint"))
     if fp:
         clean["tlsFingerprint"] = fp
@@ -280,6 +359,7 @@ def save_config(cfg: dict) -> dict:
     ) as f:
         json.dump(clean, f, ensure_ascii=False, indent=2)
     os.replace(f.name, config_path())
+    _harden_config_file(config_path())
     return clean
 
 
@@ -572,6 +652,7 @@ def pair_node(
     token: str | None = None,
     display_name: str | None = None,
     tls_fingerprint: str | None = None,
+    allow_insecure: bool = False,
     timeout: float = 15.0,
     connect_fn=None,
 ) -> dict:
@@ -600,6 +681,11 @@ def pair_node(
     else:
         raise ValueError("请提供 OpenClaw 设置码或 Gateway 地址")
 
+    has_bootstrap = bool(bootstrap_token and bootstrap_token.strip())
+    has_token = bool(token and token.strip())
+    if target_url.startswith("ws://") and (has_bootstrap or has_token) and not allow_insecure:
+        raise ValueError("credential-bearing ws:// Gateway requires wss:// or explicit insecure opt-in")
+
     name = (
         (display_name or (existing["displayName"] if existing else DEFAULT_DISPLAY_NAME))
         .strip()[:64]
@@ -616,6 +702,8 @@ def pair_node(
         cfg["tlsFingerprint"] = fp
     if token and token.strip():
         cfg["token"] = token.strip()
+    if allow_insecure:
+        cfg["allowInsecure"] = True
 
     urls_to_try = _candidate_urls(cfg)
     last_error: Exception | None = None
