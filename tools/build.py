@@ -1,6 +1,7 @@
 """Build a portable Windows x64 archive from the repository root."""
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -37,7 +38,7 @@ def build(name, script, flags):
         *flags,
     ]
     for path in assets:
-        command.extend(["--add-data", f"{path}:{Path(path).parent.as_posix()}"])
+        command.extend(["--add-data", f"{path}{os.pathsep}{Path(path).parent.as_posix()}"])
     subprocess.run([*command, script], check=True)
 
 
