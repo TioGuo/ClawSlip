@@ -244,7 +244,7 @@ test("auto mode falls back locally with node.invoke diagnostics", async (t) => {
               ],
             };
           }
-          throw new Error("node invoke timeout");
+          return { ok: false, error: { message: "node invoke timeout" } };
         },
       },
     },

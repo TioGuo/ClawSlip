@@ -100,6 +100,10 @@ async function sendViaNode(api, payload, preferredNodeId) {
   } catch (err) {
     throw new NodeTransportError("node.list", err);
   }
+  if (listed && listed.ok === false) {
+    const message = listed.error?.message || "Gateway rejected node.list";
+    throw new NodeTransportError("node.list", new Error(message));
+  }
   const node = matchPrintNode(listed?.nodes, preferredNodeId);
   if (!node) return null;
 
@@ -124,6 +128,10 @@ async function sendViaNode(api, payload, preferredNodeId) {
     });
   } catch (err) {
     throw new NodeTransportError("node.invoke", err);
+  }
+  if (res && res.ok === false) {
+    const message = res.error?.message || "Gateway rejected node.invoke";
+    throw new NodeTransportError("node.invoke", new Error(message));
   }
   return {
     transport: "node",
