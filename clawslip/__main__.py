@@ -2,7 +2,7 @@ import argparse
 import json
 import sys
 
-from clawslip import service
+from clawslip import openclaw, service
 from clawslip.devices import discover, scan
 from clawslip.orca import watch
 from clawslip.protocol import PROTOCOLS
@@ -23,6 +23,19 @@ def parser():
     target = monitor.add_mutually_exclusive_group()
     target.add_argument("folder", nargs="?", default=".")
     target.add_argument("--auto", action="store_true", help="自动识别全部本机工作区")
+    oc = sub.add_parser("openclaw", help="配对并运行远程 OpenClaw 打印节点")
+    oc_sub = oc.add_subparsers(dest="oc_action", required=True)
+    oc_pair = oc_sub.add_parser("pair", help="用设置码或地址配对远程 OpenClaw Gateway")
+    oc_pair.add_argument(
+        "setup_code", nargs="?", help="OpenClaw 设置码（留空或传 - 从标准输入读取）"
+    )
+    oc_pair.add_argument("--url", help="手动指定 ws:// 或 wss:// Gateway 地址")
+    oc_pair.add_argument("--token", help="手动指定 Gateway Token（搭配 --url）")
+    oc_pair.add_argument("--tls-fingerprint", help="可选 SHA-256 TLS 证书指纹")
+    oc_pair.add_argument("--name", help="显示在 OpenClaw 设备列表中的名称")
+    oc_sub.add_parser("status", help="查看远程 OpenClaw 配对状态，不泄露凭据")
+    oc_sub.add_parser("run", help="保持与远程 OpenClaw 的长连接并接收打印请求")
+    oc_sub.add_parser("clear", help="清除已保存的远程 OpenClaw 配对信息")
     sub.add_parser("probe", help="仅建立连接，不打印")
     config = sub.add_parser("config", help="保存设备与协议")
     config.add_argument("device", help="preview 或 devices 列出的设备 ID")
@@ -41,9 +54,54 @@ def parser():
     return app
 
 
+def _run_openclaw(args):
+    if args.oc_action == "status":
+        return openclaw.public_status()
+    if args.oc_action == "clear":
+        return {"cleared": openclaw.clear_config()}
+    if args.oc_action == "pair":
+        if args.url:
+            if args.setup_code:
+                raise ValueError("设置码和 --url 不能同时指定")
+            return openclaw.pair_node(
+                url=args.url,
+                token=args.token,
+                tls_fingerprint=args.tls_fingerprint,
+                display_name=args.name,
+            )
+        code = args.setup_code
+        if code in (None, "-"):
+            code = sys.stdin.read()
+        return openclaw.pair_node(setup_code=code, display_name=args.name)
+
+    node = openclaw.OpenClawNode(
+        on_status=lambda state, detail: print(
+            json.dumps(
+                {"type": "status", "state": state, "detail": detail},
+                ensure_ascii=False,
+            ),
+            flush=True,
+        ),
+        on_event=lambda record: print(
+            json.dumps({"type": "invoke", **record}, ensure_ascii=False),
+            flush=True,
+        ),
+    )
+    if openclaw.load_config() is None:
+        raise ValueError("尚未配对远程 OpenClaw，请先运行 clawslip openclaw pair")
+    try:
+        node.run_forever()
+    except KeyboardInterrupt:
+        node.stop()
+        raise
+    return {"status": node.state, "detail": node.detail}
+
+
 def run(args):
     if args.action == "watch-orca":
         return watch(None if args.auto else args.folder)
+    if args.action == "openclaw":
+        return _run_openclaw(args)
     if args.action == "devices":
         return {"devices": discover()}
     if args.action == "scan":
@@ -87,7 +145,7 @@ def main():
         result = run(args)
     except KeyboardInterrupt:
         return 130
-    except service.ERRORS as exc:
+    except openclaw.OPENCLAW_ERRORS as exc:
         print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False))
         return 1
     print(json.dumps(result, ensure_ascii=False))
