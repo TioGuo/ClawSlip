@@ -167,3 +167,96 @@ test("remote node mode skips cleanly when no ClawSlip node is online", async () 
     /未找到在线的 ClawSlip 打印节点/
   );
 });
+
+test("auto mode falls back locally with structured node.list diagnostics", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "clawslip-fallback-"));
+  const cwd = process.cwd();
+  t.after(() => {
+    process.chdir(cwd);
+    rmSync(dir, { recursive: true, force: true });
+  });
+  process.chdir(dir);
+  writeFileSync(
+    "send",
+    `console.log(JSON.stringify({status:"preview"}));`
+  );
+  let tool;
+  const infos = [];
+  register({
+    pluginConfig: { mode: "auto", executable: process.execPath },
+    logger: { info: (m) => infos.push(m), warn: () => {} },
+    runtime: {
+      gateway: {
+        async isAvailable() {
+          return true;
+        },
+        async request() {
+          throw new Error("timeout token=secret-token");
+        },
+      },
+    },
+    registerTool(t) {
+      tool = t;
+    },
+    on() {},
+  });
+
+  const result = await tool.execute("fallback-1", {
+    kind: "note",
+    message: "local fallback",
+    preview: true,
+  });
+  assert.equal(result.details.transport, "local");
+  assert.equal(result.details.fallback.stage, "node.list");
+  assert.equal(result.details.fallback.code, "NODE_REQUEST_FAILED");
+  assert.ok(!JSON.stringify(result.details).includes("secret-token"));
+  assert.ok(infos.length === 0);
+});
+
+test("auto mode falls back locally with node.invoke diagnostics", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "clawslip-fallback-"));
+  const cwd = process.cwd();
+  t.after(() => {
+    process.chdir(cwd);
+    rmSync(dir, { recursive: true, force: true });
+  });
+  process.chdir(dir);
+  writeFileSync("send", `console.log(JSON.stringify({status:"sent"}));`);
+  let tool;
+  register({
+    pluginConfig: { mode: "auto", executable: process.execPath },
+    logger: { info: () => {}, warn: () => {} },
+    runtime: {
+      gateway: {
+        async isAvailable() {
+          return true;
+        },
+        async request(method) {
+          if (method === "node.list") {
+            return {
+              nodes: [
+                {
+                  nodeId: "clawslip-node-1",
+                  connected: true,
+                  commands: ["clawslip.print"],
+                },
+              ],
+            };
+          }
+          throw new Error("node invoke timeout");
+        },
+      },
+    },
+    registerTool(t) {
+      tool = t;
+    },
+    on() {},
+  });
+
+  const result = await tool.execute("fallback-2", {
+    kind: "note",
+    message: "invoke fallback",
+  });
+  assert.equal(result.details.transport, "local");
+  assert.equal(result.details.fallback.stage, "node.invoke");
+});

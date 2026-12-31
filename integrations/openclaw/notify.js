@@ -6,6 +6,26 @@ export const NODE_COMMANDS = ["clawslip.print", "clawslip.status"];
 const VALID_KINDS = new Set(["done", "approval", "question", "error", "note", "waiting"]);
 const VALID_ORIENTATIONS = new Set(["normal", "reverse"]);
 
+class NodeTransportError extends Error {
+  constructor(stage, cause) {
+    const raw = cause instanceof Error ? cause.message : String(cause);
+    const message =
+      raw
+        .replace(/(token|authorization|secret|password)(\s*[=:]\s*)[^\s,;]+/gi, "$1$2[redacted]")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 240) || "unknown error";
+    super(`ClawSlip ${stage} failed: ${message}`);
+    this.name = "NodeTransportError";
+    this.diagnostic = {
+      transport: "node",
+      stage,
+      code: "NODE_REQUEST_FAILED",
+      message,
+    };
+  }
+}
+
 function execLocal(executable, payload) {
   return new Promise((resolve, reject) => {
     const args = ["send", payload.kind, payload.message, "--agent", payload.agent || "OpenClaw"];
@@ -63,13 +83,23 @@ async function sendViaNode(api, payload, preferredNodeId) {
     return null;
   }
   if (typeof gateway.isAvailable === "function") {
-    const available = await gateway.isAvailable();
+    let available;
+    try {
+      available = await gateway.isAvailable();
+    } catch (err) {
+      throw new NodeTransportError("gateway availability", err);
+    }
     if (!available) return null;
   }
-  const listed = await gateway.request("node.list", {}, {
-    scopes: ["operator.read"],
-    timeoutMs: 10000,
-  });
+  let listed;
+  try {
+    listed = await gateway.request("node.list", {}, {
+      scopes: ["operator.read"],
+      timeoutMs: 10000,
+    });
+  } catch (err) {
+    throw new NodeTransportError("node.list", err);
+  }
   const node = matchPrintNode(listed?.nodes, preferredNodeId);
   if (!node) return null;
 
@@ -86,10 +116,15 @@ async function sendViaNode(api, payload, preferredNodeId) {
     timeoutMs: 120000,
     idempotencyKey: randomUUID(),
   };
-  const res = await gateway.request("node.invoke", invokeParams, {
-    scopes: ["operator.write"],
-    timeoutMs: 125000,
-  });
+  let res;
+  try {
+    res = await gateway.request("node.invoke", invokeParams, {
+      scopes: ["operator.write"],
+      timeoutMs: 125000,
+    });
+  } catch (err) {
+    throw new NodeTransportError("node.invoke", err);
+  }
   return {
     transport: "node",
     nodeId: node.nodeId,
@@ -102,9 +137,17 @@ async function deliverSlip(api, cfg, payload) {
   const mode = cfg.mode || "auto";
   const executable = cfg.executable || process.env.CLAWSLIP_EXE;
   const hasLocal = Boolean(executable && isAbsolute(executable));
+  let fallback;
 
   if (mode !== "local") {
-    const remote = await sendViaNode(api, payload, cfg.nodeId);
+    let remote;
+    try {
+      remote = await sendViaNode(api, payload, cfg.nodeId);
+    } catch (err) {
+      if (mode === "node") throw err;
+      if (!(err instanceof NodeTransportError)) throw err;
+      fallback = err.diagnostic;
+    }
     if (remote) return remote;
     if (mode === "node") {
       throw new Error("未找到在线的 ClawSlip 打印节点，请在电脑端打开 ClawSlip 并连接节点。");
@@ -112,7 +155,13 @@ async function deliverSlip(api, cfg, payload) {
   }
   if (hasLocal) {
     const local = await execLocal(executable, payload);
-    return { transport: "local", ...local };
+    return { transport: "local", ...local, ...(fallback ? { fallback } : {}) };
+  }
+  if (fallback) {
+    const error = new Error("ClawSlip Gateway unavailable and no local executable is configured");
+    error.code = "LOCAL_FALLBACK_UNAVAILABLE";
+    error.diagnostic = fallback;
+    throw error;
   }
   return null;
 }
@@ -236,6 +285,10 @@ export function register(api) {
       const result = await deliverSlip(api, cfg, payload);
       if (!result) {
         api.logger.info("ClawSlip 当前没有在线打印节点，跳过自动小票。");
+      } else if (result.fallback) {
+        api.logger.info(
+          `ClawSlip remote delivery failed, used local fallback: ${JSON.stringify(result.fallback)}`
+        );
       } else if (result.status === "preview") {
         api.logger.info("ClawSlip 已保存预览。");
       } else {
