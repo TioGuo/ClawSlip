@@ -122,3 +122,30 @@ class DesktopTests(unittest.TestCase):
         root.mainloop()
         self.assertIn("在线", app.remote_button.cget("text"))
         node.return_value.stop.assert_not_called()
+
+    @patch("clawslip.desktop.discover", return_value={})
+    @patch.object(App, "enable_tray")
+    @patch.object(App, "poll")
+    def test_launch_monitor_and_opt_out(self, poll, tray, discover):
+        with (
+            tempfile.TemporaryDirectory() as home,
+            patch.dict(os.environ, CLAWSLIP_HOME=home),
+        ):
+            for auto in (True, False, True):
+                root = tk.Tk()
+                root.withdraw()
+                app = App(root)
+                try:
+                    app.startup()
+                    self.assertEqual(bool(app.monitor), auto)
+                    if auto:
+                        self.assertIsNone(app.monitor.folder)
+                        poll.assert_called_once_with(app.monitor)
+                    else:
+                        poll.assert_not_called()
+                    poll.reset_mock()
+                    app.autostart.set(not auto)
+                    app.save_autostart()
+                    self.assertEqual(bool(app.monitor), auto)
+                finally:
+                    app.close()

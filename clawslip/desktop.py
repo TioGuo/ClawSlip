@@ -135,8 +135,21 @@ class App:
             204, 448, 252, "保存预览", self.print_now, INK, WHITE, 45
         )
         self.label(34, 510, "Orca 工作区", 16, True)
-        self.workspace = self.label(162, 512, "未监听", 14, False, MUTED)
-        self.workspace.place_configure(width=294)
+        self.autostart_off = service.home() / "orca-autostart.off"
+        self.autostart = tk.BooleanVar(value=not self.autostart_off.exists())
+        tk.Checkbutton(
+            root,
+            text="打开时监听",
+            variable=self.autostart,
+            command=self.save_autostart,
+            font=font(14),
+            bg=WHITE,
+            fg=MUTED,
+            activebackground=WHITE,
+            cursor="hand2",
+        ).place(x=144, y=507, height=30)
+        self.workspace = self.label(253, 512, "未监听", 13, False, MUTED)
+        self.workspace.place_configure(width=203)
         self.workspace.configure(anchor="e")
         self.folder = None
         self.scope = self.combo(34, 540, 263, [ALL_LOCAL, CHOOSE_FOLDER])
@@ -553,6 +566,28 @@ class App:
         if self.tray:
             self.tray.update(text)
 
+    def startup(self):
+        self.enable_tray()
+        if self.autostart.get() and self.monitor is None:
+            self.toggle_monitor()
+
+    def save_autostart(self):
+        try:
+            if self.autostart.get():
+                self.autostart_off.unlink(missing_ok=True)
+            else:
+                self.autostart_off.parent.mkdir(parents=True, exist_ok=True)
+                self.autostart_off.touch()
+        except OSError as exc:
+            self.autostart.set(not self.autostart.get())
+            self.report(str(exc), True)
+            return
+        self.report(
+            "下次打开时自动监听全部本机工作区。"
+            if self.autostart.get()
+            else "下次打开时暂停监听。当前监听状态不变。"
+        )
+
     def toggle_monitor(self):
         if self.monitor:
             self.monitor.stop()
@@ -642,5 +677,5 @@ class App:
 if __name__ == "__main__" and not restore_existing():
     window = tk.Tk()
     client = App(window)
-    client.enable_tray()
+    client.startup()
     window.mainloop()
