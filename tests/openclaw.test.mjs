@@ -111,6 +111,7 @@ test("remote node mode registers policy, tool, and invokes connected ClawSlip no
   assert.deepEqual(policy.commands, NODE_COMMANDS);
   assert.ok(tool);
   assert.equal(tool.name, "clawslip_print");
+  assert.ok(tool.parameters.properties.kind.enum.includes("waiting"));
   assert.ok(agentEnd);
 
   // Active print via tool

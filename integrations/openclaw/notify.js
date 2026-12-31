@@ -216,7 +216,7 @@ export function register(api) {
       name: "clawslip_print",
       label: "ClawSlip Print",
       description:
-        "Print a short Paperang P1 thermal slip on the user's connected Windows computer (done, approval, question, error, note).",
+        "Print a short Paperang P1 thermal slip on the user's connected Windows computer (done, approval, question, waiting, error, note).",
       parameters: {
         type: "object",
         additionalProperties: false,
@@ -224,7 +224,7 @@ export function register(api) {
         properties: {
           kind: {
             type: "string",
-            enum: ["done", "approval", "question", "error", "note"],
+            enum: ["done", "approval", "question", "waiting", "error", "note"],
             description: "Slip category.",
           },
           message: {
