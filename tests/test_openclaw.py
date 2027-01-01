@@ -183,6 +183,53 @@ class OpenClawUnitTests(unittest.TestCase):
         self.assertFalse(bad_kind["ok"])
         self.assertEqual(bad_kind["error"]["code"], "INVALID_PARAMS")
 
+    def test_handle_invoke_system_notify_maps_to_slip(self):
+        calls = []
+
+        def fake_submit(kind, message, agent, output=None, orientation=None):
+            calls.append((kind, message, agent, output, orientation))
+            return {"status": "preview"}
+
+        res_done = openclaw.handle_invoke(
+            "system.notify",
+            {"title": "任务完成", "body": "编译和打包已结束。"},
+            submit_fn=fake_submit,
+        )
+        self.assertTrue(res_done["ok"])
+        self.assertEqual(res_done["payload"]["kind"], "done")
+        self.assertEqual(calls[-1][:3], ("done", "编译和打包已结束。", "OpenClaw"))
+
+        res_named = openclaw.handle_invoke(
+            "system.notify",
+            {"title": "部署失败", "body": "端口 8080 被占用。"},
+            submit_fn=fake_submit,
+        )
+        self.assertTrue(res_named["ok"])
+        self.assertEqual(res_named["payload"]["kind"], "error")
+        self.assertEqual(calls[-1][:3], ("error", "部署失败：端口 8080 被占用。", "OpenClaw"))
+
+        res_urgent = openclaw.handle_invoke(
+            "system.notify",
+            {"body": "请确认是否合并分支。", "priority": "timeSensitive"},
+            submit_fn=fake_submit,
+        )
+        self.assertTrue(res_urgent["ok"])
+        self.assertEqual(res_urgent["payload"]["kind"], "waiting")
+
+        res_long = openclaw.handle_invoke(
+            "system.notify",
+            {"body": "A" * 600, "preview": True},
+            submit_fn=fake_submit,
+        )
+        self.assertTrue(res_long["ok"])
+        self.assertEqual(len(calls[-1][1]), 500)
+        self.assertTrue(calls[-1][1].endswith("…"))
+        self.assertEqual(calls[-1][3], self.home / "latest.png")
+
+        empty = openclaw.handle_invoke("system.notify", {"title": "  ", "body": ""})
+        self.assertFalse(empty["ok"])
+        self.assertEqual(empty["error"]["code"], "INVALID_PARAMS")
+
     def test_pair_and_live_node_invoke_over_websocket(self):
         received = {"connect": None, "results": []}
         done_event = threading.Event()
@@ -282,6 +329,26 @@ class OpenClawUnitTests(unittest.TestCase):
                     )
                 )
                 received["results"].append(json.loads(ws.recv()))
+                ws.send(
+                    json.dumps(
+                        {
+                            "type": "event",
+                            "event": "node.invoke.request",
+                            "payload": {
+                                "id": "inv-3",
+                                "nodeId": device["id"],
+                                "command": "system.notify",
+                                "paramsJSON": json.dumps(
+                                    {
+                                        "title": "Build Done",
+                                        "body": "原生通知直接出纸。",
+                                    }
+                                ),
+                            },
+                        }
+                    )
+                )
+                received["results"].append(json.loads(ws.recv()))
                 done_event.set()
                 with suppress(OSError, WebSocketException):
                     ws.recv(timeout=2.0)
@@ -315,14 +382,20 @@ class OpenClawUnitTests(unittest.TestCase):
             self.assertTrue(done_event.wait(timeout=5.0))
             node.stop()
 
-            self.assertEqual(len(received["results"]), 2)
+            self.assertEqual(len(received["results"]), 3)
+            self.assertIn("system.notify", received["connect"]["params"]["commands"])
+            self.assertIn("system", received["connect"]["params"]["caps"])
             self.assertEqual(received["results"][0]["method"], "node.invoke.result")
             self.assertTrue(received["results"][0]["params"]["ok"])
             self.assertTrue(received["results"][1]["params"]["ok"])
+            self.assertTrue(received["results"][2]["params"]["ok"])
             print_payload = json.loads(received["results"][1]["params"]["payloadJSON"])
             self.assertEqual(print_payload["status"], "preview")
+            notify_payload = json.loads(received["results"][2]["params"]["payloadJSON"])
+            self.assertEqual(notify_payload["kind"], "done")
+            self.assertEqual(notify_payload["status"], "preview")
             self.assertTrue((self.home / "latest.png").exists())
-            self.assertEqual(len(events), 2)
+            self.assertEqual(len(events), 3)
 
             cleared = run(parser().parse_args(["openclaw", "clear"]))
             self.assertTrue(cleared["cleared"])
