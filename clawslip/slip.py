@@ -7,6 +7,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 BRAND = Path(__file__).resolve().parents[1] / "assets/brand/clawslip"
+FONTS = Path(__file__).resolve().parents[1] / "assets/fonts"
+BUNDLED_FONT = FONTS / "wqy-microhei.ttc"
 WIDTH = 384
 ORIENTATIONS = ("normal", "reverse")
 TYPES = {
@@ -19,17 +21,22 @@ TYPES = {
 }
 
 
-@lru_cache
-def font(size, bold=False):
+def _font_candidates(bold=False):
     folder = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
-    for path in (
+    return (
         folder / ("msyhbd.ttc" if bold else "msyh.ttc"),
         folder / "simhei.ttf",
         Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"),
-    ):
+        BUNDLED_FONT,
+    )
+
+
+@lru_cache
+def font(size, bold=False):
+    for path in _font_candidates(bold):
         if path.exists():
             return ImageFont.truetype(str(path), size)
-    raise OSError("未找到中文字体，请安装微软雅黑或 Noto Sans CJK")
+    raise OSError("未找到中文字体，请安装微软雅黑或使用包含内置字体的完整发布包")
 
 
 def lines(text, face, width, limit):

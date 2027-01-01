@@ -15,6 +15,7 @@ assets = [
     "assets/brand/clawslip/png/clawslip-horizontal.png",
     "assets/brand/clawslip/web/favicon.ico",
     "assets/brand/youtiaostudio/youtiaostudio.png",
+    "assets/fonts/wqy-microhei.ttc",
 ]
 out = Path("dist")
 version = json.loads(Path("integrations/openclaw/package.json").read_text())["version"]
@@ -72,6 +73,9 @@ def main():
         archive.write("tools/tcl-license.txt", "licenses/tcl8.6.txt")
         archive.write(
             Path(sys.base_prefix) / "tcl/tk8.6/license.terms", "licenses/tk8.6.txt"
+        )
+        archive.write(
+            "assets/fonts/LICENSE_Apache2.txt", "licenses/wqy-microhei-Apache2.txt"
         )
         for lib in ("pillow", "pywin32"):
             for path in distribution(lib).files:

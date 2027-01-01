@@ -1,12 +1,26 @@
+import os
+import tempfile
 import unittest
 from datetime import datetime
+from unittest.mock import patch
 
 from PIL import Image
 
-from clawslip.slip import TYPES, font, lines, raster, render
+from clawslip.slip import BUNDLED_FONT, TYPES, font, lines, raster, render
 
 
 class SlipTests(unittest.TestCase):
+    def test_bundled_cjk_font_fallback(self):
+        self.assertTrue(BUNDLED_FONT.exists())
+        font.cache_clear()
+        self.addCleanup(font.cache_clear)
+        with tempfile.TemporaryDirectory() as empty, patch.dict(os.environ, WINDIR=empty):
+            loaded = font(26)
+            self.assertEqual(loaded.path, str(BUNDLED_FONT))
+            image = render("done", "无系统字体时使用内置开源中文字体渲染。", "OpenClaw")
+            self.assertEqual(image.width, 384)
+            self.assertEqual(image.getextrema(), (0, 255))
+
     def test_punctuation_stays_with_last_character(self):
         rows = lines("发布包已生成，全部测试通过。", font(26), 352, 5)
         self.assertEqual(rows[-1], "过。")
