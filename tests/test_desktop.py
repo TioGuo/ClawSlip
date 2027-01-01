@@ -44,7 +44,7 @@ class DesktopTests(unittest.TestCase):
             self.assertIn("skills/clawslip", prompt)
             self.assertIn("--preview", prompt)
             self.assertIn("openclaw plugins install", prompt)
-            self.assertIn("archive/refs/tags/v0.5.4.zip", prompt)
+            self.assertIn("archive/refs/tags/v0.5.5.zip", prompt)
             self.assertIn("plugins.entries.clawslip", prompt)
             self.assertIn("clawslip_print", prompt)
             self.assertNotIn(os.environ["USERPROFILE"], prompt)
