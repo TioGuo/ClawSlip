@@ -50,6 +50,8 @@ class DesktopTests(unittest.TestCase):
             self.assertIn("plugins.entries.clawslip.config.mode=auto", prompt)
             self.assertIn("clawslip_print", prompt)
             self.assertIn("preview:true", prompt)
+            self.assertIn("openclaw qr --limited --setup-code-only", prompt)
+            self.assertIn("Pair and connect", prompt)
 
     @patch("clawslip.desktop.discover", return_value={})
     @patch("clawslip.desktop.filedialog.askdirectory")

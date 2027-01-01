@@ -39,11 +39,17 @@ INSTALL_PROMPT = """请在运行当前 Agent 的 Windows x64 电脑上安装 Cla
 
 
 OPENCLAW_INSTALL_PROMPT = """
+ClawSlip remote OpenClaw setup
 
 如果任务使用远程 OpenClaw，请另外在 Gateway 所在服务器安装插件。Windows CLI 不需要安装到服务器。
-6. 在服务器下载官方源码 ZIP：https://github.com/TioGuo/ClawSlip/archive/refs/tags/v0.5.3.zip，解压后执行：curl -L https://github.com/TioGuo/ClawSlip/archive/refs/tags/v0.5.3.zip -o ClawSlip-v0.5.3.zip\n   unzip -q ClawSlip-v0.5.3.zip\n   openclaw plugins install ./ClawSlip-0.5.3/integrations/openclaw。
-7. 在 OpenClaw 配置中启用 plugins.entries.clawslip.enabled=true，并设置 plugins.entries.clawslip.config.mode=auto、plugins.entries.clawslip.config.autoNotify=true，然后重启 Gateway。
-8. 确认工具列表出现 clawslip_print。先调用参数 {kind:"note", message:"远程连接验证", agent:"OpenClaw", preview:true} 做无纸预览，再按需去掉 preview 正式打印。Windows 打印节点在线只代表节点连接成功，不代表服务器插件已经安装。
+1. 在服务器下载官方源码 ZIP：https://github.com/TioGuo/ClawSlip/archive/refs/tags/v0.5.3.zip，解压后执行：curl -L https://github.com/TioGuo/ClawSlip/archive/refs/tags/v0.5.3.zip -o ClawSlip-v0.5.3.zip\n   unzip -q ClawSlip-v0.5.3.zip\n   openclaw plugins install ./ClawSlip-0.5.3/integrations/openclaw。
+2. 在 OpenClaw 配置中启用 plugins.entries.clawslip.enabled=true，并设置 plugins.entries.clawslip.config.mode=auto、plugins.entries.clawslip.config.autoNotify=true，然后重启 Gateway。
+3. 确认工具列表出现 clawslip_print。先调用参数 {kind:"note", message:"远程连接验证", agent:"OpenClaw", preview:true} 做无纸预览，再按需去掉 preview 正式打印。Windows 打印节点在线只代表节点连接成功，不代表服务器插件已经安装。
+
+4. Generate a fresh setup code on the Gateway server:
+   openclaw qr --limited --setup-code-only
+5. In the Windows ClawSlip client, open Remote OpenClaw, paste the setup code, and click Pair and connect.
+6. Ask the agent to call clawslip_print with preview:true once. Remove preview only after the paperless check succeeds.
 
 报告 CLI、Skill、OpenClaw 插件的安装位置和验证结果，不要公开设备地址、Token 或本机路径。"""
 
