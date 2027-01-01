@@ -2,35 +2,74 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
-import os
 import re
 import ssl
-import tempfile
 import threading
 import time
 import uuid
 from contextlib import suppress
-from urllib.parse import urlsplit
 
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect as ws_connect
 
 from . import __version__, service
-from .slip import ORIENTATIONS, TYPES
+from .openclaw_config import (
+    DEFAULT_DISPLAY_NAME,
+    DPAPI_PREFIX,
+    LOCAL_SECRET_PREFIX,
+    NODE_CLIENT_ID,
+    NODE_CLIENT_MODE,
+    PAIRING_PREFIX,
+    _valid_identity,
+    build_device_auth_payload,
+    clear_config,
+    config_path,
+    decode_setup_code,
+    generate_identity,
+    load_config,
+    normalize_gateway_url,
+    normalize_tls_fingerprint,
+    public_status,
+    save_config,
+    sign_device_auth_payload,
+)
+from .openclaw_invoke import (
+    NODE_CAPS,
+    NODE_COMMANDS,
+    _parse_invoke_params,
+    handle_invoke,
+)
 
-NODE_CLIENT_ID = "node-host"
-NODE_CLIENT_MODE = "node"
-NODE_CAPS = ("clawslip", "system")
-NODE_COMMANDS = ("system.notify", "clawslip.print", "clawslip.status")
-DEFAULT_DISPLAY_NAME = "ClawSlip P1"
-PAIRING_PREFIX = "oc-pair://"
-DPAPI_PREFIX = "dpapi:v1:"
-LOCAL_SECRET_PREFIX = "local:v1:"
+__all__ = [
+    "DEFAULT_DISPLAY_NAME",
+    "DPAPI_PREFIX",
+    "LOCAL_SECRET_PREFIX",
+    "NODE_CAPS",
+    "NODE_CLIENT_ID",
+    "NODE_CLIENT_MODE",
+    "NODE_COMMANDS",
+    "OPENCLAW_ERRORS",
+    "PAIRING_PREFIX",
+    "RECONNECT_DELAYS",
+    "HandshakeError",
+    "OpenClawNode",
+    "build_device_auth_payload",
+    "clear_config",
+    "config_path",
+    "decode_setup_code",
+    "generate_identity",
+    "handle_invoke",
+    "load_config",
+    "normalize_gateway_url",
+    "normalize_tls_fingerprint",
+    "pair_node",
+    "public_status",
+    "save_config",
+    "sign_device_auth_payload",
+]
+
 RECONNECT_DELAYS = (2, 4, 8, 15, 30)
 OPENCLAW_ERRORS = (*service.ERRORS, WebSocketException, ssl.SSLError, RuntimeError)
 
@@ -42,351 +81,6 @@ _AUTH_RE = re.compile(
     r"unauthoriz|forbidden|invalid.?token|auth|token|not.?paired|pairing|401|403",
     re.IGNORECASE,
 )
-
-
-def _b64url_encode(raw: bytes) -> str:
-    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
-
-
-def _b64_decode_text(text: str) -> str:
-    normalized = text.replace("-", "+").replace("_", "/")
-    pad = (4 - len(normalized) % 4) % 4
-    return base64.b64decode(normalized + "=" * pad).decode("utf-8")
-
-
-def normalize_gateway_url(raw: str) -> str:
-    text = raw.strip() if isinstance(raw, str) else ""
-    if not text:
-        raise ValueError("Gateway 地址不能为空")
-    parts = urlsplit(text)
-    if parts.username or parts.password:
-        raise ValueError("Gateway 地址不支持嵌入用户名或密码")
-    scheme = parts.scheme.lower()
-    if scheme == "http":
-        scheme = "ws"
-    elif scheme == "https":
-        scheme = "wss"
-    if scheme not in ("ws", "wss") or not parts.hostname:
-        raise ValueError("Gateway 地址须为 ws:// 或 wss://")
-    host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
-    port = f":{parts.port}" if parts.port else ""
-    path = "" if parts.path in ("", "/") else parts.path.rstrip("/")
-    return f"{scheme}://{host}{port}{path}"
-
-
-def normalize_tls_fingerprint(raw: str | None) -> str | None:
-    if raw is None:
-        return None
-    if not isinstance(raw, str):
-        raise TypeError("TLS 指纹格式无效")
-    cleaned = raw.strip().lower()
-    if not cleaned:
-        return None
-    for prefix in ("sha256:", "sha-256:"):
-        if cleaned.startswith(prefix):
-            cleaned = cleaned[len(prefix) :]
-            break
-    cleaned = cleaned.replace(":", "").replace(" ", "")
-    if not re.fullmatch(r"[0-9a-f]{64}", cleaned):
-        raise ValueError("TLS 指纹须为 64 位 SHA-256 十六进制字符串")
-    return cleaned
-
-
-def decode_setup_code(
-    text: str, *, now_ms: int | None = None, allow_expired: bool = False
-) -> dict:
-    compact = "".join(text.split()) if isinstance(text, str) else ""
-    if not compact:
-        raise ValueError("请粘贴 OpenClaw 设置码")
-    if compact.startswith("{"):
-        try:
-            data = json.loads(compact)
-        except json.JSONDecodeError as exc:
-            raise ValueError("设置码 JSON 格式无效，请重新复制") from exc
-    else:
-        body = (
-            compact[len(PAIRING_PREFIX) :]
-            if compact.lower().startswith(PAIRING_PREFIX)
-            else compact
-        )
-        if not body or not re.fullmatch(r"[A-Za-z0-9+/_=-]+", body):
-            raise ValueError("设置码包含非法字符，请重新从 OpenClaw 复制")
-        try:
-            data = json.loads(_b64_decode_text(body))
-        except (ValueError, UnicodeDecodeError) as exc:
-            raise ValueError("无法解码设置码，请确认粘贴完整") from exc
-    if not isinstance(data, dict):
-        raise TypeError("设置码内容无效")
-
-    url = normalize_gateway_url(data.get("url", ""))
-    bootstrap = data.get("bootstrapToken")
-    if not isinstance(bootstrap, str) or not bootstrap.strip():
-        raise ValueError("设置码缺少 bootstrapToken，请在 OpenClaw 重新生成")
-    result: dict = {"url": url, "bootstrapToken": bootstrap.strip()}
-
-    raw_urls = data.get("urls")
-    if isinstance(raw_urls, list) and raw_urls:
-        candidates = []
-        for item in raw_urls:
-            if isinstance(item, str):
-                with suppress(ValueError):
-                    normalized = normalize_gateway_url(item)
-                    if normalized not in candidates:
-                        candidates.append(normalized)
-        if candidates:
-            result["urls"] = candidates
-
-    expires = data.get("expiresAtMs")
-    if isinstance(expires, int) and not isinstance(expires, bool) and expires >= 0:
-        result["expiresAtMs"] = expires
-        current_ms = int(time.time() * 1000) if now_ms is None else now_ms
-        if not allow_expired and expires <= current_ms:
-            raise ValueError("设置码已过期，请在 OpenClaw 重新生成")
-
-    fingerprint = normalize_tls_fingerprint(data.get("tlsFingerprint"))
-    if fingerprint:
-        result["tlsFingerprint"] = fingerprint
-    return result
-
-
-def generate_identity() -> dict:
-    private_key = Ed25519PrivateKey.generate()
-    raw_pub = private_key.public_key().public_bytes(
-        encoding=serialization.Encoding.Raw,
-        format=serialization.PublicFormat.Raw,
-    )
-    private_pem = private_key.private_bytes(
-        encoding=serialization.Encoding.PEM,
-        format=serialization.PrivateFormat.PKCS8,
-        encryption_algorithm=serialization.NoEncryption(),
-    ).decode("ascii")
-    return {
-        "deviceId": hashlib.sha256(raw_pub).hexdigest(),
-        "publicKey": _b64url_encode(raw_pub),
-        "privateKeyPem": private_pem,
-    }
-
-
-def _valid_identity(value: object) -> bool:
-    return (
-        isinstance(value, dict)
-        and isinstance(value.get("deviceId"), str)
-        and len(value["deviceId"]) >= 32
-        and isinstance(value.get("publicKey"), str)
-        and len(value["publicKey"]) >= 32
-        and isinstance(value.get("privateKeyPem"), str)
-        and "BEGIN PRIVATE KEY" in value["privateKeyPem"]
-    )
-
-
-def build_device_auth_payload(
-    *,
-    device_id: str,
-    signed_at_ms: int,
-    token: str | None,
-    nonce: str,
-    client_id: str = NODE_CLIENT_ID,
-    client_mode: str = NODE_CLIENT_MODE,
-    role: str = "node",
-    scopes: tuple[str, ...] = (),
-) -> str:
-    return "|".join(
-        [
-            "v2",
-            device_id,
-            client_id,
-            client_mode,
-            role,
-            ",".join(scopes),
-            str(signed_at_ms),
-            token or "",
-            nonce,
-        ]
-    )
-
-
-def sign_device_auth_payload(private_key_pem: str, payload: str) -> str:
-    key = serialization.load_pem_private_key(
-        private_key_pem.encode("ascii"), password=None
-    )
-    if not isinstance(key, Ed25519PrivateKey):
-        raise TypeError("设备私钥不是有效的 Ed25519 密钥")
-    return _b64url_encode(key.sign(payload.encode("utf-8")))
-
-
-def config_path():
-    return service.home() / "openclaw.json"
-
-
-def _protect_secret(value: str) -> str:
-    if not isinstance(value, str):
-        raise TypeError("secret must be text")
-    raw = value.encode("utf-8")
-    if os.name == "nt":
-        try:
-            import win32crypt
-
-            protected = win32crypt.CryptProtectData(
-                raw, "ClawSlip OpenClaw credential", None, None, None, 0
-            )
-        except Exception as exc:
-            raise RuntimeError("Windows DPAPI is unavailable; refusing to store credentials") from exc
-        return DPAPI_PREFIX + base64.b64encode(protected).decode("ascii")
-    return LOCAL_SECRET_PREFIX + value
-
-
-def _unprotect_secret(value: str) -> str:
-    if not isinstance(value, str):
-        raise TypeError("secret must be text")
-    if value.startswith(DPAPI_PREFIX):
-        if os.name != "nt":
-            raise RuntimeError("DPAPI credential cannot be opened on this platform")
-        try:
-            import win32crypt
-
-            protected = base64.b64decode(value[len(DPAPI_PREFIX) :], validate=True)
-            _description, raw = win32crypt.CryptUnprotectData(protected, None, None, None, 0)
-            return raw.decode("utf-8")
-        except Exception as exc:
-            raise RuntimeError("无法解密 OpenClaw 凭据，请重新配对") from exc
-    if value.startswith(LOCAL_SECRET_PREFIX):
-        return value[len(LOCAL_SECRET_PREFIX) :]
-    return value
-
-
-def _decode_identity(raw: object) -> object:
-    if not isinstance(raw, dict):
-        return raw
-    identity = dict(raw)
-    private_key = identity.get("privateKeyPem")
-    if isinstance(private_key, str):
-        identity["privateKeyPem"] = _unprotect_secret(private_key)
-    return identity
-
-
-def _harden_config_file(path) -> None:
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
-
-
-def load_config() -> dict | None:
-    path = config_path()
-    try:
-        raw = json.loads(path.read_text("utf-8"))
-    except FileNotFoundError:
-        return None
-    if not isinstance(raw, dict):
-        raise TypeError("OpenClaw 配置文件已损坏")
-    url = normalize_gateway_url(raw.get("url", ""))
-    identity = _decode_identity(raw.get("identity"))
-    if not _valid_identity(identity):
-        raise ValueError("OpenClaw 设备身份无效，请重新配对")
-    allow_insecure = raw.get("allowInsecure") is True
-    device_token = (
-        _unprotect_secret(raw["deviceToken"])
-        if isinstance(raw.get("deviceToken"), str) and raw["deviceToken"].strip()
-        else None
-    )
-    gateway_token = (
-        _unprotect_secret(raw["token"])
-        if isinstance(raw.get("token"), str) and raw["token"].strip()
-        else None
-    )
-    if url.startswith("ws://") and (device_token or gateway_token) and not allow_insecure:
-        raise ValueError("credential-bearing ws:// Gateway requires wss:// or explicit insecure opt-in")
-    cfg: dict = {
-        "url": url,
-        "identity": identity,
-        "displayName": (raw.get("displayName") or DEFAULT_DISPLAY_NAME).strip()[:64]
-        or DEFAULT_DISPLAY_NAME,
-    }
-    if device_token:
-        cfg["deviceToken"] = device_token.strip()
-    if gateway_token:
-        cfg["token"] = gateway_token.strip()
-    if allow_insecure:
-        cfg["allowInsecure"] = True
-    fp = normalize_tls_fingerprint(raw.get("tlsFingerprint"))
-    if fp:
-        cfg["tlsFingerprint"] = fp
-    if isinstance(raw.get("urls"), list):
-        urls = []
-        for item in raw["urls"]:
-            if isinstance(item, str):
-                with suppress(ValueError):
-                    norm = normalize_gateway_url(item)
-                    if norm not in urls:
-                        urls.append(norm)
-        if urls:
-            cfg["urls"] = urls
-    return cfg
-
-
-def save_config(cfg: dict) -> dict:
-    url = normalize_gateway_url(cfg["url"])
-    identity = cfg.get("identity")
-    if not _valid_identity(identity):
-        raise ValueError("设备身份无效")
-    allow_insecure = cfg.get("allowInsecure") is True
-    gateway_token = cfg.get("token") if isinstance(cfg.get("token"), str) else None
-    device_token = cfg.get("deviceToken") if isinstance(cfg.get("deviceToken"), str) else None
-    if url.startswith("ws://") and (gateway_token or device_token) and not allow_insecure:
-        raise ValueError("credential-bearing ws:// Gateway requires wss:// or explicit insecure opt-in")
-    protected_identity = dict(identity)
-    protected_identity["privateKeyPem"] = _protect_secret(identity["privateKeyPem"])
-    clean: dict = {
-        "url": url,
-        "identity": protected_identity,
-        "displayName": (cfg.get("displayName") or DEFAULT_DISPLAY_NAME).strip()[:64]
-        or DEFAULT_DISPLAY_NAME,
-    }
-    if device_token and device_token.strip():
-        clean["deviceToken"] = _protect_secret(device_token.strip())
-    if gateway_token and gateway_token.strip():
-        clean["token"] = _protect_secret(gateway_token.strip())
-    if allow_insecure:
-        clean["allowInsecure"] = True
-    fp = normalize_tls_fingerprint(cfg.get("tlsFingerprint"))
-    if fp:
-        clean["tlsFingerprint"] = fp
-    if isinstance(cfg.get("urls"), list) and cfg["urls"]:
-        clean["urls"] = [normalize_gateway_url(u) for u in cfg["urls"]]
-    service.home().mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        mode="w", encoding="utf-8", dir=service.home(), delete=False
-    ) as f:
-        json.dump(clean, f, ensure_ascii=False, indent=2)
-    os.replace(f.name, config_path())
-    _harden_config_file(config_path())
-    return clean
-
-
-def clear_config() -> bool:
-    path = config_path()
-    if path.exists():
-        path.unlink()
-        return True
-    return False
-
-
-def public_status(cfg: dict | None = None) -> dict:
-    if cfg is None:
-        cfg = load_config()
-    if cfg is None:
-        return {"configured": False, "paired": False}
-    info = {
-        "configured": True,
-        "url": cfg["url"],
-        "deviceId": cfg["identity"]["deviceId"],
-        "displayName": cfg["displayName"],
-        "paired": bool(cfg.get("deviceToken")),
-        "hasToken": bool(cfg.get("token")),
-    }
-    if cfg.get("tlsFingerprint"):
-        info["tlsFingerprint"] = cfg["tlsFingerprint"]
-    return info
 
 
 def _ssl_context(url: str, tls_fingerprint: str | None):
@@ -528,7 +222,11 @@ def _handshake(
             continue
         if reply.get("type") == "res" and reply.get("id") == connect_id:
             if reply.get("ok"):
-                body = reply.get("payload") if isinstance(reply.get("payload"), dict) else {}
+                body = (
+                    reply.get("payload")
+                    if isinstance(reply.get("payload"), dict)
+                    else {}
+                )
                 return {
                     "latencyMs": int((time.monotonic() - started) * 1000),
                     "protocol": body.get("protocol"),
@@ -541,7 +239,9 @@ def _handshake(
                 else str(err or "Node 握手被拒绝")
             )
             state, friendly = _format_handshake_error(raw_msg, identity["deviceId"])
-            raise HandshakeError(friendly, state=state, fatal=bool(_AUTH_RE.search(raw_msg)))
+            raise HandshakeError(
+                friendly, state=state, fatal=bool(_AUTH_RE.search(raw_msg))
+            )
 
 
 class HandshakeError(RuntimeError):
@@ -549,204 +249,6 @@ class HandshakeError(RuntimeError):
         super().__init__(message)
         self.state = state
         self.fatal = fatal
-
-
-_NOTIFY_KIND_RULES = (
-    ("error", ("error", "fail", "failed", "报错", "失败", "错误", "异常")),
-    ("approval", ("approval", "approve", "confirm", "审批", "批准", "确认")),
-    ("question", ("question", "ask", "提问", "问题", "询问", "需要回答")),
-    ("waiting", ("waiting", "wait", "blocked", "等待", "暂停", "阻塞")),
-    ("done", ("done", "complete", "completed", "finished", "success", "完成", "成功")),
-)
-_GENERIC_NOTIFY_TITLES = {
-    "openclaw",
-    "clawslip",
-    "clawslip p1",
-    "notification",
-    "通知",
-    "便签",
-    *{k.lower() for k in TYPES},
-    *{v.lower() for v in TYPES.values()},
-}
-
-
-def _infer_notify_kind(title: str, priority: str) -> str:
-    lowered = title.lower()
-    for kind, keywords in _NOTIFY_KIND_RULES:
-        if any(word in lowered for word in keywords):
-            return kind
-    if priority.lower() == "timesensitive":
-        return "waiting"
-    return "note"
-
-
-def _parse_notify_params(params: dict) -> tuple[str, str, str, str | None, bool]:
-    title = params.get("title").strip() if isinstance(params.get("title"), str) else ""
-    body = params.get("body").strip() if isinstance(params.get("body"), str) else ""
-    if not body and isinstance(params.get("message"), str):
-        body = params["message"].strip()
-    if not title and not body:
-        raise ValueError("通知内容不能为空")
-
-    raw_kind = params.get("kind")
-    if isinstance(raw_kind, str) and raw_kind.strip():
-        kind = raw_kind.strip()
-        if kind not in TYPES:
-            raise ValueError(f"kind 必须为 {', '.join(TYPES)}")
-    else:
-        priority = (
-            params.get("priority").strip()
-            if isinstance(params.get("priority"), str)
-            else ""
-        )
-        kind = _infer_notify_kind(title, priority)
-
-    raw_agent = params.get("agent")
-    agent = (
-        raw_agent.strip()[:64]
-        if isinstance(raw_agent, str) and raw_agent.strip()
-        else "OpenClaw"
-    )
-    orientation = params.get("orientation")
-    if orientation is not None and orientation not in ORIENTATIONS:
-        raise ValueError("orientation 必须为 normal 或 reverse")
-
-    if title and body:
-        message = body if title.lower() in _GENERIC_NOTIFY_TITLES else f"{title}：{body}"
-    else:
-        message = body or title
-    if len(message) > 500:
-        message = message[:499] + "…"
-    return kind, message, agent, orientation, bool(params.get("preview", False))
-
-
-def _submit_remote_slip(
-    kind: str,
-    message: str,
-    agent: str,
-    *,
-    orientation: str | None = None,
-    preview_only: bool = False,
-    submit_fn,
-) -> dict:
-    output = None
-    if preview_only:
-        service.home().mkdir(parents=True, exist_ok=True)
-        output = service.home() / "latest.png"
-    try:
-        receipt = submit_fn(
-            kind, message, agent, output=output, orientation=orientation
-        )
-    except service.ERRORS as exc:
-        return {
-            "ok": False,
-            "error": {"code": "PRINT_FAILED", "message": str(exc)},
-        }
-    payload = {"status": receipt["status"], "kind": kind, "agent": agent}
-    if "firmware" in receipt:
-        payload["firmware"] = receipt["firmware"]
-    return {"ok": True, "payload": payload}
-
-
-def handle_invoke(command: str, params: object, *, submit_fn=None, load_fn=None) -> dict:
-    load_fn = load_fn or service.load
-    submit_fn = submit_fn or service.submit
-
-    if command == "clawslip.status":
-        local = load_fn()
-        device = local["device"]
-        mode = "preview" if device == "preview" else device.split(":", 1)[0]
-        return {
-            "ok": True,
-            "payload": {
-                "configured": device != "preview",
-                "mode": mode,
-                "protocol": local["protocol"],
-                "orientation": local["orientation"],
-                "version": __version__,
-            },
-        }
-
-    if command == "system.notify":
-        if not isinstance(params, dict):
-            return {
-                "ok": False,
-                "error": {"code": "INVALID_PARAMS", "message": "参数必须是 JSON 对象"},
-            }
-        try:
-            kind, message, agent, orientation, preview_only = _parse_notify_params(
-                params
-            )
-        except ValueError as exc:
-            return {
-                "ok": False,
-                "error": {"code": "INVALID_PARAMS", "message": str(exc)},
-            }
-        return _submit_remote_slip(
-            kind,
-            message,
-            agent,
-            orientation=orientation,
-            preview_only=preview_only,
-            submit_fn=submit_fn,
-        )
-
-    if command == "clawslip.print":
-        if not isinstance(params, dict):
-            return {
-                "ok": False,
-                "error": {"code": "INVALID_PARAMS", "message": "参数必须是 JSON 对象"},
-            }
-        kind = params.get("kind")
-        message = params.get("message")
-        agent = params.get("agent")
-        if agent is None or (isinstance(agent, str) and not agent.strip()):
-            agent = "OpenClaw"
-        orientation = params.get("orientation")
-        preview_only = bool(params.get("preview", False))
-
-        if kind not in TYPES:
-            return {
-                "ok": False,
-                "error": {
-                    "code": "INVALID_PARAMS",
-                    "message": f"kind 必须为 {', '.join(TYPES)}",
-                },
-            }
-        if orientation is not None and orientation not in ORIENTATIONS:
-            return {
-                "ok": False,
-                "error": {
-                    "code": "INVALID_PARAMS",
-                    "message": "orientation 必须为 normal 或 reverse",
-                },
-            }
-        return _submit_remote_slip(
-            kind,
-            message,
-            agent,
-            orientation=orientation,
-            preview_only=preview_only,
-            submit_fn=submit_fn,
-        )
-
-    return {
-        "ok": False,
-        "error": {"code": "UNKNOWN_COMMAND", "message": f"不支持的节点命令: {command}"},
-    }
-
-
-def _parse_invoke_params(payload: dict) -> dict:
-    raw_json = payload.get("paramsJSON")
-    if isinstance(raw_json, str) and raw_json.strip():
-        try:
-            parsed = json.loads(raw_json)
-            if isinstance(parsed, dict):
-                return parsed
-        except json.JSONDecodeError:
-            return {}
-    raw_params = payload.get("params")
-    return raw_params if isinstance(raw_params, dict) else {}
 
 
 def _candidate_urls(cfg: dict) -> list[str]:
@@ -800,8 +302,14 @@ def pair_node(
 
     has_bootstrap = bool(bootstrap_token and bootstrap_token.strip())
     has_token = bool(token and token.strip())
-    if target_url.startswith("ws://") and (has_bootstrap or has_token) and not allow_insecure:
-        raise ValueError("credential-bearing ws:// Gateway requires wss:// or explicit insecure opt-in")
+    if (
+        target_url.startswith("ws://")
+        and (has_bootstrap or has_token)
+        and not allow_insecure
+    ):
+        raise ValueError(
+            "credential-bearing ws:// Gateway requires wss:// or explicit insecure opt-in"
+        )
 
     name = (
         (display_name or (existing["displayName"] if existing else DEFAULT_DISPLAY_NAME))
