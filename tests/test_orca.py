@@ -90,7 +90,7 @@ class OrcaTests(unittest.TestCase):
 
     @patch.dict("os.environ", ORCA_CLI_COMMAND="orca.exe")
     @patch("clawslip.orca.subprocess.run")
-    def test_snapshot_ignores_bot_workspaces_and_child_agents(self, command):
+    def test_snapshot_keeps_bot_main_chat_and_ignores_child_tasks(self, command):
         agents = [
             {
                 "orcaSessionId": "main",
@@ -101,10 +101,26 @@ class OrcaTests(unittest.TestCase):
                 "hostId": "local",
             },
             {
-                "orcaSessionId": "bot",
-                "worktreeId": "bot-worktree",
+                "orcaSessionId": "bot-main",
+                "worktreeId": "bot-home",
+                "repo": "",
+                "workspace": "本地",
+                "state": "working",
+                "hostId": "local",
+            },
+            {
+                "orcaSessionId": "bot-child-pane",
+                "worktreeId": "bot-home",
+                "repo": "",
+                "workspace": "本地",
+                "state": "working",
+                "hostId": "local",
+            },
+            {
+                "orcaSessionId": "bot-task",
+                "worktreeId": "bot-subtask-wt",
                 "repo": "ClawSlip",
-                "workspace": "master",
+                "workspace": "fix-1",
                 "state": "working",
                 "hostId": "local",
             },
@@ -116,16 +132,50 @@ class OrcaTests(unittest.TestCase):
                 "state": "working",
                 "hostId": "local",
             },
+            {
+                "orcaSessionId": "child-wt-agent",
+                "worktreeId": "child-wt",
+                "repo": "ClawSlip",
+                "workspace": "worker-1",
+                "state": "working",
+                "hostId": "local",
+            },
         ]
         inventory = {
             "worktrees": [
-                {"worktreeId": "bot-worktree", "repo": "Bots", "botHome": True},
+                {
+                    "worktreeId": "bot-home",
+                    "repo": "Bots",
+                    "bot": "本地",
+                    "botHome": True,
+                    "agents": [
+                        {"orcaSessionId": "bot-main", "parentPaneKey": None},
+                        {"orcaSessionId": "bot-child-pane", "parentPaneKey": "bot-pane"},
+                    ],
+                },
+                {
+                    "worktreeId": "bot-subtask-wt",
+                    "repo": "ClawSlip",
+                    "bot": "本地",
+                    "botHome": False,
+                    "agents": [
+                        {"orcaSessionId": "bot-task", "parentPaneKey": None},
+                    ],
+                },
                 {
                     "worktreeId": "normal",
                     "repo": "ClawSlip",
                     "agents": [
                         {"orcaSessionId": "main", "parentPaneKey": None},
                         {"orcaSessionId": "child", "parentPaneKey": "main-pane"},
+                    ],
+                },
+                {
+                    "worktreeId": "child-wt",
+                    "repo": "ClawSlip",
+                    "parentWorktreeId": "normal",
+                    "agents": [
+                        {"orcaSessionId": "child-wt-agent", "parentPaneKey": None},
                     ],
                 },
             ]
@@ -139,4 +189,10 @@ class OrcaTests(unittest.TestCase):
             return SimpleNamespace(returncode=0, stdout=json.dumps(payload))
 
         command.side_effect = run
-        self.assertEqual(snapshot(), {("normal", "main"): ("working", "ClawSlip")})
+        self.assertEqual(
+            snapshot(),
+            {
+                ("normal", "main"): ("working", "ClawSlip"),
+                ("bot-home", "bot-main"): ("working", "本地"),
+            },
+        )

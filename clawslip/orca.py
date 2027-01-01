@@ -14,7 +14,7 @@ STATES = {"working", "waiting", "blocked", "done"}
 
 
 def _is_primary_session(agent):
-    """Keep user-facing sessions and ignore bots and child agents."""
+    """Keep primary user and bot main chats, and ignore child/subagent sessions."""
     if agent.get("parentPaneKey"):
         return False
     if agent.get("parentAgentId") or agent.get("parentSessionId"):
@@ -23,13 +23,11 @@ def _is_primary_session(agent):
         return False
     if str(agent.get("kind") or "").lower() in {"subagent", "worker"}:
         return False
-    if str(agent.get("repo") or "").strip().lower() == "bots":
-        return False
-    return not (agent.get("bot") or agent.get("botHome"))
+    return not (agent.get("bot") and agent.get("botHome") is not True)
 
 
 def _ignored_sessions(cli):
-    """Read worktree metadata to exclude Bot workspaces and child agents."""
+    """Read worktree metadata to exclude child worktrees and child/subagent panes."""
     try:
         result = subprocess.run(
             [cli, "worktree", "ps", "--json"],
@@ -48,11 +46,12 @@ def _ignored_sessions(cli):
     ignored_sessions = set()
     for worktree in payload.get("worktrees", []):
         worktree_id = worktree.get("worktreeId")
-        if (
-            str(worktree.get("repo") or "").strip().lower() == "bots"
-            or worktree.get("bot")
-            or worktree.get("botHome")
-        ) and worktree_id:
+        is_child_worktree = bool(
+            worktree.get("parentWorktreeId")
+            or worktree.get("parent")
+            or (worktree.get("bot") and worktree.get("botHome") is not True)
+        )
+        if is_child_worktree and worktree_id:
             ignored_worktrees.add(worktree_id)
         for agent in worktree.get("agents", []):
             if agent.get("parentPaneKey"):
