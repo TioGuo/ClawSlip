@@ -74,10 +74,10 @@ Orca 的等待状态无法区分审批和提问，结束状态也不保证任务
 
 | 项目 | 验证范围 |
 | --- | --- |
-| Paperang P1L · 经典蓝牙 | Windows 主动发现未配对设备，Gen2 直连并完成中文试印。尾部走纸调至 192 点，约 24 毫米 |
+| Paperang P1L · 经典蓝牙 | Windows 主动发现未配对设备，Gen2 直连并完成正向与反向中文实印。尾部走纸调至 192 点，约 24 毫米 |
 | Paperang P1L · USB | 系统 USBPRINT 驱动握手成功，已读取型号、设备状态和蓝牙地址。尚未通过 USB 试印 |
-| 打印方向 | 正向已实印。反向已验证整张点阵旋转、PNG 和客户端预览，尚未实印 |
-| Agent 宿主 | Orca 自动监听、远程 OpenClaw Node 配对、`system.notify`、`clawslip.status` 与预览打印已在隔离 Gateway 验证。真实服务器仍需用户按设置码配对 |
+| 打印方向 | 正向与反向均已实印验证。缺少系统微软雅黑时自动回退至随包内置的文泉驿微米黑（Apache-2.0） |
+| Agent 宿主 | Orca 主会话自动监听已实测；远程 OpenClaw 零插件原生 `system.notify` 已在真实 Gateway 与 P1L 实机出纸验证 |
 
 其他固件的兼容性请以实际连接为准。ClawSlip 是独立开发的开源项目，与设备厂商无关联。
 

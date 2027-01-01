@@ -119,11 +119,11 @@ Windows 客户端可以把当前电脑注册为 `ClawSlip P1` 远程 Node，让 
 
 ## 设备协议与验证
 
-Pillow 使用微软雅黑生成 384 点宽单色图，原尺寸粘贴抬头。每行 48 字节，最高位对应最左点，1 代表黑色。A5 采用逐包应答和最多 20 行的分块，旧协议按 21 行分块。每次发送打开独立连接，异常后关闭。
+Pillow 优先使用微软雅黑生成 384 点宽单色图，系统缺少微软雅黑、黑体或 Noto Sans CJK 时自动回退至随包内置的文泉驿微米黑（`assets/fonts/wqy-microhei.ttc`，Apache-2.0 许可），原尺寸粘贴抬头。每行 48 字节，最高位对应最左点，1 代表黑色。A5 采用逐包应答和最多 20 行的分块，旧协议按 21 行分块。每次发送打开独立连接，异常后关闭。
 
 互操作参考资料包括 [A5 帧和时序](https://github.com/Orangray-MDJX/paperang-p1-connect/blob/HEAD/docs/protocol-a5.md)、[旧版 P1](https://github.com/wuhan005/paperang-p1) 和 [Gen2](https://github.com/createskyblue/paperang-miaomiaoji-tool-gen2)。第三方设备测试结果仅供参考。
 
-已在同一台 Paperang P1L 上通过 USB 查询型号、状态和蓝牙地址，通过经典蓝牙完成 Gen2 中文试印和走纸调整。USB 实印与反向实印尚未验证。自动化测试还覆盖公开帧样本、模拟设备、Windows 命名管道、分包、缺纸、损坏帧、空读、超时和连接关闭。
+已在同一台 Paperang P1L 上通过 USB 查询型号、状态和蓝牙地址，通过经典蓝牙完成 Gen2 正向与反向中文实印、走纸调整及真实远程 OpenClaw 原生 `system.notify` 出纸。USB 实印尚未验证。自动化测试还覆盖内置字体回退、公开帧样本、模拟设备、Windows 命名管道、分包、缺纸、损坏帧、空读、超时和连接关闭。
 
 
 ## Orca monitoring scope

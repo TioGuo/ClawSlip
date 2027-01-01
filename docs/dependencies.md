@@ -22,6 +22,10 @@ uv pip install --python .venv\Scripts\python.exe -r requirements-dev.txt
 
 ## Unresolved advisory
 
-The audit reports CVE-2026-137940 as affecting Pillow 13.0.0 and gives no known fixed release. ClawSlip does not open user-supplied or remote image files. Pillow is used to render the bundled ClawSlip header, compose local text, and write PNG previews. This reduces the reachable input surface but does not replace an upstream fix. Do not add arbitrary image ingestion without a new review. Re-run the dependency audit when Pillow publishes a fix and update both pins and the lock file together.
+CVE-2026-137940 (`ImageMath` `DIV_I`/`MOD_I` integer overflow on mode `"I"` TIFF inputs) affects Pillow 13.0.0. Re-checked PyPI on 2027-01-01: `13.0.0` remains the latest published Pillow release on PyPI, with no newer wheel available yet. ClawSlip does not use `ImageMath` and does not open user-supplied or remote image files; Pillow only renders the bundled ClawSlip header, composes local text, and writes PNG previews. Re-run the dependency audit once Pillow publishes a patched wheel on PyPI and update both pins and the lock file together.
+
+## Bundled font asset
+
+ClawSlip bundles `assets/fonts/wqy-microhei.ttc` (WenQuanYi Micro Hei, dual-licensed under Apache-2.0 / GPLv3; redistributed under Apache-2.0 with `licenses/wqy-microhei-Apache2.txt` included in the portable archive) as a fallback CJK font when Windows system fonts (`msyh.ttc` / `simhei.ttf`) are absent.
 
 The selected cryptography 51.0.1 release removes the old `<50` constraint and includes the audit's fixes through 50.0.0. The OpenClaw Ed25519 and WebSocket regression tests pass with the selected versions.
