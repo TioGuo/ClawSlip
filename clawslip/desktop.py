@@ -41,7 +41,7 @@ INSTALL_PROMPT = """请在运行当前 Agent 的 Windows x64 电脑上安装 Cla
 INSTALL_PROMPT += """
 
 如果任务使用远程 OpenClaw，请另外在 Gateway 所在服务器安装插件。Windows CLI 不需要安装到服务器。
-6. 在服务器下载官方源码 ZIP：https://github.com/TioGuo/ClawSlip/archive/refs/tags/v0.5.1.zip，解压后执行：openclaw plugins install /path/to/ClawSlip-0.5.1/integrations/openclaw。
+6. 在服务器下载官方源码 ZIP：https://github.com/TioGuo/ClawSlip/archive/refs/tags/v0.5.2.zip，解压后执行：openclaw plugins install /path/to/ClawSlip-0.5.2/integrations/openclaw。
 7. 在 OpenClaw 配置中启用 plugins.entries.clawslip.enabled=true，并设置 config.mode=auto、config.autoNotify=true，然后重启 Gateway。
 8. 确认工具列表出现 clawslip_print。先调用参数 {kind:"note", message:"远程连接验证", agent:"OpenClaw", preview:true} 做无纸预览，再按需去掉 preview 正式打印。Windows 打印节点在线只代表节点连接成功，不代表服务器插件已经安装。
 
