@@ -199,6 +199,15 @@ class App(UiMixin, RemoteOpenClawMixin):
     def rotate(self, value):
         self.orientation.set(value)
         self.preview()
+        try:
+            saved = service.load()
+            service.save(saved["device"], saved["protocol"], value)
+        except service.ERRORS as exc:
+            self.report(str(exc), True)
+            return
+        self.report(
+            f"已切换为{'反向 180°' if value == 'reverse' else '正向'}，下一条消息立即生效。"
+        )
 
     def report(self, text, error=False):
         self.status.configure(text=text, fg=RED if error else MUTED)

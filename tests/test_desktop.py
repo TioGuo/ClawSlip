@@ -141,6 +141,34 @@ class DesktopTests(unittest.TestCase):
             self.assertIn("已保存", app.status.cget("text"))
 
     @patch("clawslip.desktop.discover", return_value={})
+    def test_rotate_persists_orientation_immediately(self, _devices):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict(os.environ, CLAWSLIP_HOME=tmp),
+        ):
+            from clawslip import service
+
+            service.save("bt:001122334455", "gen2", "normal")
+            root = tk.Tk()
+            root.withdraw()
+            app = App(root)
+            self.addCleanup(app.close)
+
+            app.rotate("reverse")
+            self.assertEqual(
+                service.load(),
+                {
+                    "device": "bt:001122334455",
+                    "protocol": "gen2",
+                    "orientation": "reverse",
+                },
+            )
+            self.assertIn("立即生效", app.status.cget("text"))
+
+            app.rotate("normal")
+            self.assertEqual(service.load()["orientation"], "normal")
+
+    @patch("clawslip.desktop.discover", return_value={})
     @patch("clawslip.desktop.openclaw.OpenClawNode")
     def test_remote_panel(self, node, _devices):
         root = tk.Tk()
