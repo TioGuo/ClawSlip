@@ -1,72 +1,65 @@
 """Windows desktop client for printing, Orca monitoring and remote OpenClaw."""
 
 import tkinter as tk
-from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog
 
-import win32con as wc
-import win32gui as gui
 from PIL import Image, ImageDraw, ImageTk
 
 from clawslip import openclaw, service
+from clawslip.desktop_prompts import (
+    INSTALL_PROMPT,
+    OPENCLAW_NOTIFY_PROMPT,
+    OPENCLAW_SETUP_CMD,
+)
+from clawslip.desktop_remote import RemoteOpenClawMixin
+from clawslip.desktop_ui import (
+    ALL_LOCAL,
+    AUTO,
+    BORDER,
+    CHOOSE_FOLDER,
+    CREAM,
+    DISABLED,
+    INK,
+    LIGHT,
+    MUTED,
+    PREVIEW,
+    RED,
+    WHITE,
+    UiMixin,
+    font,
+    logo,
+)
 from clawslip.devices import discover, scan
 from clawslip.orca import Monitor
 from clawslip.protocol import PROTOCOLS
 from clawslip.slip import BRAND, TYPES, render
 from clawslip.tray import Tray, restore_existing
 
-INK = "#0A2038"
-RED = "#E4382E"
-MUTED = "#536579"
-LIGHT = "#E7EDF3"
-BORDER = "#C7D3DF"
-DISABLED = "#C8D4E0"
-CREAM = "#FAF3E9"
-WHITE = "#FFFFFF"
-PREVIEW = "仅预览 · 不连接打印机"
-AUTO = "自动识别"
-ALL_LOCAL = "自动识别全部本机工作区"
-CHOOSE_FOLDER = "选择单个工作区…"
-INSTALL_PROMPT = """请在运行当前 Agent 的 Windows x64 电脑上安装 ClawSlip CLI 和 clawslip Skill。
-
-1. 先检查 PATH、%LOCALAPPDATA%\\Programs\\ClawSlip 和当前 Agent 的技能目录。已有可用的 CLI 或 Skill 就复用，保留打印机设置和用户修改。
-2. 如缺少组件，从官方 https://github.com/TioGuo/ClawSlip/releases/latest 下载同一版本的 Windows x64 ZIP 和 .sha256 文件。用 Get-FileHash 核对 SHA-256，一致后才解压。找不到对应文件或校验失败就停下说明。
-3. 将 clawslip.exe 安装到当前用户的程序目录，按需把所在目录追加到用户 PATH，并让当前终端可用。不要覆盖其他 PATH 条目。
-4. 把包内 skills/clawslip 整个文件夹安装到当前 Agent 支持的技能目录。Codex 优先用 $CODEX_HOME/skills，未设置时用 ~/.codex/skills。OpenClaw 用当前工作区的 skills 目录。确认 clawslip/SKILL.md 可读，并说明如何重新加载。
-5. 运行 clawslip.exe status，再用 clawslip.exe send note "安装验证" --preview 指定一个全新的临时 PNG 文件，确认图片宽度为 384 像素。报告 CLI 和 Skill 的安装位置及验证结果，不要公开设备地址。只做预览，不实际打印，不修改默认设备，不开启自动监听。"""
-
-
-OPENCLAW_SETUP_CMD = "openclaw qr --limited --setup-code-only"
-OPENCLAW_NOTIFY_PROMPT = """已接入桌边热敏小票打印节点「ClawSlip P1」（无需安装服务端插件）。
-当任务完成、需要审批、需要回答、报错或我要求打印便签时，请直接用内置 nodes 通知（system.notify）发给「ClawSlip P1」：
-- title 写简短状态（如「任务完成」「等待审批」「需要回答」「任务报错」）
-- body 写 1-2 句简短摘要，不要包含密钥、Token 或完整日志。"""
-
-INSTALL_PROMPT += (
-    "\n\n如需连接远程 OpenClaw，无需在服务器安装插件："
-    f"在 Gateway 机器执行 `{OPENCLAW_SETUP_CMD}` 获取设置码，在客户端「远程 OpenClaw」粘贴配对后，"
-    "即可通过 OpenClaw 内置 nodes 通知（system.notify）直接向「ClawSlip P1」出纸。"
-    "仅在需要每轮结束自动出纸钩子时，才可选安装仓库中的 integrations/openclaw 插件。"
-)
+__all__ = [
+    "ALL_LOCAL",
+    "AUTO",
+    "BORDER",
+    "CHOOSE_FOLDER",
+    "CREAM",
+    "DISABLED",
+    "INK",
+    "INSTALL_PROMPT",
+    "LIGHT",
+    "MUTED",
+    "OPENCLAW_NOTIFY_PROMPT",
+    "OPENCLAW_SETUP_CMD",
+    "PREVIEW",
+    "RED",
+    "WHITE",
+    "App",
+    "font",
+    "logo",
+]
 
 
-def font(size=15, bold=False):
-    return ("Microsoft YaHei UI", -size, "bold" if bold else "normal")
-
-
-def logo(path, width):
-    with Image.open(path) as image:
-        return ImageTk.PhotoImage(
-            image.resize(
-                (width, round(width * image.height / image.width)),
-                Image.Resampling.LANCZOS,
-            )
-        )
-
-
-class App:
+class App(UiMixin, RemoteOpenClawMixin):
     def __init__(self, root):
         self.root = root
         root.title("ClawSlip  ·  小票蟹")
@@ -208,210 +201,9 @@ class App:
         self.refresh_openclaw()
         self.preview()
 
-    def header(self):
-        # The Tk wrapper retains its native taskbar entry, system menu and Alt+F4.
-        root = self.root
-        bar = tk.Frame(root, bg=WHITE)
-        bar.place(x=0, y=0, width=950, height=67)
-        self.brand = logo(BRAND / "png/clawslip-horizontal.png", 148)
-        mark = tk.Label(bar, image=self.brand, bg=WHITE, bd=0)
-        mark.place(x=30, rely=0.5, anchor="w")
-        for area in (bar, mark):
-            area.bind("<ButtonPress-1>", self.drag)
-        self.button(346, 16, 140, "复制安装提示词", self.copy_prompt, WHITE, MUTED)
-        self.remote_button = self.button(
-            496, 16, 159, "远程 OpenClaw", self.show_remote
-        )
-        tk.Frame(root, bg="#E7EBF0").place(x=0, y=67, width=950, height=1)
-        tk.Frame(root, bg="#E7EBF0").place(x=795, y=22, width=1, height=22)
-        for x, symbol, action in [
-            (813, "min", root.iconify),
-            (874, "close", self.hide),
-        ]:
-            icon = tk.Canvas(bar, bg=WHITE, highlightthickness=0, cursor="hand2")
-            icon.place(x=x, y=14, width=50, height=38)
-            if symbol == "min":
-                icon.create_line(19, 19, 32, 19, fill=INK, width=1)
-            else:
-                icon.create_line(20, 14, 30, 24, fill=INK, width=1)
-                icon.create_line(20, 24, 30, 14, fill=INK, width=1)
-            hover = LIGHT if symbol == "min" else "#FFE0D8"
-            icon.bind("<Enter>", lambda e, c=hover: e.widget.configure(bg=c))
-            icon.bind("<Leave>", lambda e: e.widget.configure(bg=WHITE))
-            icon.bind("<ButtonRelease-1>", lambda _, fn=action: fn())
-        root.bind("<Map>", self.style_window, add="+")
-        style = ttk.Style(root)
-        style.theme_use("clam")
-        style.configure(
-            "TCombobox",
-            padding=(4, 2),
-            arrowsize=14,
-            foreground=INK,
-            arrowcolor=MUTED,
-            bordercolor=LIGHT,
-            lightcolor=LIGHT,
-            darkcolor=LIGHT,
-            fieldbackground=LIGHT,
-            background=LIGHT,
-        )
-        for option, color in (
-            ("fieldbackground", LIGHT),
-            ("background", LIGHT),
-            ("foreground", INK),
-            ("bordercolor", LIGHT),
-            ("selectbackground", LIGHT),
-            ("selectforeground", INK),
-        ):
-            style.map(
-                "TCombobox",
-                **{
-                    option: [
-                        ("disabled", color),
-                        ("readonly", color),
-                        ("!disabled", color),
-                    ]
-                },
-            )
-        root.option_add("*TCombobox*Listbox.font", font(14))
-
-    def style_window(self, event):
-        if event.widget is not self.root:
-            return
-        self.root.after_idle(self.fit_window)
-
-    def fit_window(self):
-        hwnd = gui.GetParent(self.root.winfo_id())
-        style = gui.GetWindowLong(hwnd, wc.GWL_STYLE)
-        if style & wc.WS_CAPTION:
-            gui.SetWindowLong(hwnd, wc.GWL_STYLE, style & ~(wc.WS_CAPTION | wc.WS_THICKFRAME | wc.WS_MAXIMIZEBOX))
-        if gui.GetClientRect(hwnd)[2:] != (950, 660) or style & wc.WS_CAPTION:
-            gui.SetWindowPos(
-                hwnd,
-                0,
-                0,
-                0,
-                950,
-                660,
-                wc.SWP_FRAMECHANGED
-                | wc.SWP_NOMOVE
-                | wc.SWP_NOZORDER
-                | wc.SWP_NOACTIVATE,
-            )
-        region = gui.CreateRoundRectRgn(0, 0, 951, 661, 28, 28)
-        gui.SetWindowRgn(hwnd, region, True)
-
-    def drag(self, _event):
-        gui.ReleaseCapture()
-        gui.SendMessage(
-            gui.GetParent(self.root.winfo_id()), wc.WM_NCLBUTTONDOWN, wc.HTCAPTION, 0
-        )
-
-    def section(self, y, title):
-        tk.Frame(self.root, bg="#FF5648").place(x=34, y=y + 4, width=4, height=15)
-        self.label(47, y, title, 17, True)
-
-    def field(self, x, y, width, height):
-        image = self.rounded(width, height, LIGHT)
-        widget = tk.Label(self.root, image=image, bg=WHITE, bd=0)
-        widget.image = image
-        widget.place(x=x, y=y, width=width, height=height)
-
-    @staticmethod
-    def rounded(width, height, color):
-        image = Image.new("RGBA", (width * 3, height * 3))
-        outline = BORDER if color in (WHITE, LIGHT) else None
-        ImageDraw.Draw(image).rounded_rectangle(
-            (1, 1, width * 3 - 2, height * 3 - 2),
-            24,
-            fill=color,
-            outline=outline,
-            width=3 if outline else 1,
-        )
-        return ImageTk.PhotoImage(
-            image.resize((width, height), Image.Resampling.LANCZOS)
-        )
-
     def rotate(self, value):
         self.orientation.set(value)
         self.preview()
-
-    def label(self, x, y, text, size=15, bold=False, color=INK, parent=None):
-        box = parent or self.root
-        widget = tk.Label(
-            box,
-            text=text,
-            bg=box.cget("bg"),
-            fg=color,
-            font=font(size, bold),
-            padx=0,
-            pady=0,
-        )
-        widget.place(x=x, y=y)
-        return widget
-
-    def button(
-        self, x, y, width, text, command, bg=LIGHT, fg=INK, height=34, parent=None
-    ):
-        box = parent or self.root
-        base = box.cget("bg")
-        widget = tk.Button(
-            box,
-            text=text,
-            command=command,
-            bg=base,
-            activebackground=base,
-            bd=0,
-            highlightthickness=0,
-            compound="center",
-            relief="flat",
-            cursor="hand2",
-            disabledforeground="#607386",
-            font=font(15 if height > 40 else 14, True),
-        )
-        widget.faces = {}
-        for color, ink in ((bg, fg), (INK, WHITE)):
-            hover = (
-                "#1D3C5B"
-                if color == INK
-                else "#E4EAF2"
-                if color != "#FFF0EB"
-                else "#FFE0D5"
-            )
-            widget.faces[color] = (
-                self.rounded(width, height, color),
-                self.rounded(width, height, hover),
-                ink,
-            )
-        widget.disabled_face = self.rounded(width, height, DISABLED)
-        self.button_color(widget, bg)
-        widget.bind("<Enter>", lambda _: widget.configure(image=widget.face[1]))
-        widget.bind("<Leave>", lambda _: widget.configure(image=widget.face[0]))
-        widget.place(x=x, y=y, width=width, height=height)
-        return widget
-
-    @staticmethod
-    def button_color(widget, bg):
-        widget.face = widget.faces[bg]
-        widget.configure(
-            image=widget.face[0], fg=widget.face[2], activeforeground=widget.face[2]
-        )
-
-    @staticmethod
-    def set_widget_state(widget, state):
-        widget.configure(state=state)
-        if hasattr(widget, "disabled_face"):
-            widget.configure(image=widget.disabled_face if state == "disabled" else widget.face[0])
-
-    def combo(self, x, y, width, values, editable=False):
-        self.field(x, y, width, 34)
-        widget = ttk.Combobox(
-            self.root,
-            values=values,
-            font=font(),
-            state="normal" if editable else "readonly",
-        )
-        widget.place(x=x + 6, y=y + 3, width=width - 12, height=28)
-        return widget
 
     def report(self, text, error=False):
         self.status.configure(text=text, fg=RED if error else MUTED)
@@ -424,226 +216,6 @@ class App:
             self.report("剪贴板暂不可用，请稍后重试。", True)
             return
         self.report("已复制。粘贴给 AI，即可让它安装 ClawSlip CLI 和 Skill。")
-
-    def copy_openclaw_command(self):
-        try:
-            self.root.clipboard_clear()
-            self.root.clipboard_append(OPENCLAW_SETUP_CMD)
-        except tk.TclError:
-            self.remote_status.configure(text="剪贴板暂不可用，请稍后重试。", fg=RED)
-            return
-        self.remote_status.configure(
-            text="已复制命令，在 OpenClaw 服务器执行即可拿到设置码。", fg=MUTED
-        )
-
-    def copy_openclaw_prompt(self):
-        try:
-            self.root.clipboard_clear()
-            self.root.clipboard_append(OPENCLAW_NOTIFY_PROMPT)
-        except tk.TclError:
-            self.remote_status.configure(text="剪贴板暂不可用，请稍后重试。", fg=RED)
-            return
-        self.remote_status.configure(
-            text="已复制通知规则，粘贴给 OpenClaw 即可直接打印。", fg=MUTED
-        )
-
-    def remote_controls(self):
-        panel = self.remote_panel
-        self.label(38, 40, "远程 OpenClaw", 21, True, parent=panel)
-        self.button(326, 36, 96, "返回预览", self.hide_remote, WHITE, parent=panel)
-        self.label(38, 110, "01   获取设置码（无需装插件）", 16, True, parent=panel)
-        self.label(
-            38,
-            146,
-            "在 Gateway 机器运行以下命令，复制输出：",
-            14,
-            False,
-            MUTED,
-            panel,
-        )
-        self.label(38, 178, OPENCLAW_SETUP_CMD, 15, True, parent=panel)
-        self.button(
-            38,
-            212,
-            184,
-            "复制获取命令",
-            self.copy_openclaw_command,
-            WHITE,
-            INK,
-            34,
-            panel,
-        )
-        self.button(
-            238,
-            212,
-            184,
-            "复制通知规则",
-            self.copy_openclaw_prompt,
-            WHITE,
-            MUTED,
-            34,
-            panel,
-        )
-        self.label(38, 266, "02   粘贴设置码并连接", 16, True, parent=panel)
-        self.remote_code = tk.Entry(
-            panel, show="●", font=font(14), relief="flat", bg=WHITE, fg=INK
-        )
-        self.remote_code.place(x=38, y=304, width=246, height=40)
-        self.remote_code.bind("<Return>", lambda _: self.remote_pair.invoke())
-        self.remote_pair = self.button(
-            294, 304, 128, "配对并连接", self.pair_openclaw, INK, WHITE, 40, panel
-        )
-        self.label(
-            38,
-            360,
-            "配对后直接用原生通知出纸。设置码请勿发给 AI。",
-            14,
-            False,
-            MUTED,
-            panel,
-        )
-        self.label(38, 414, "打印节点", 16, True, parent=panel)
-        self.remote_status = self.label(38, 453, "", 14, False, MUTED, panel)
-        self.remote_status.configure(wraplength=380, anchor="nw", justify="left")
-        self.remote_status.place_configure(width=384, height=87)
-        self.remote_toggle = self.button(
-            38, 548, 184, "连接节点", self.toggle_openclaw, WHITE, parent=panel
-        )
-        self.remote_clear = self.button(
-            238, 548, 184, "清除配对", self.clear_openclaw, WHITE, RED, parent=panel
-        )
-        self.remote_updates = deque()
-        self.remote_task = None
-        self.remote_timer = None
-
-    def show_remote(self):
-        if self.remote_panel.winfo_manager():
-            self.hide_remote()
-            return
-        self.remote_panel.place(x=490, y=68, width=460, height=592)
-        self.remote_panel.lift()
-        self.remote_code.focus_set()
-
-    def hide_remote(self):
-        self.remote_code.delete(0, "end")
-        self.remote_panel.place_forget()
-
-    def refresh_openclaw(self):
-        try:
-            info = openclaw.public_status()
-        except service.ERRORS as exc:
-            self.remote_status.configure(text=str(exc), fg=RED)
-            return
-        state = "未配对"
-        if info["configured"]:
-            state = "已配对" if info["paired"] else "已保存设备身份"
-            state += "  ·  " + info["displayName"] + "\n" + info["url"]
-        self.remote_status.configure(text=state, fg=MUTED)
-        self.set_widget_state(
-            self.remote_clear, "normal" if info["configured"] else "disabled"
-        )
-        self.set_widget_state(
-            self.remote_toggle, "normal" if info["configured"] else "disabled"
-        )
-        self.remote_toggle.configure(text="连接节点")
-        self.remote_button.configure(text="远程 OpenClaw")
-        self.set_widget_state(self.remote_pair, "normal")
-
-    def pair_openclaw(self):
-        code = self.remote_code.get().strip()
-        if not code:
-            self.remote_status.configure(text="请先粘贴 OpenClaw 设置码。", fg=RED)
-            return
-        self.remote_code.delete(0, "end")
-        self.remote_status.configure(text="正在验证设置码…", fg=MUTED)
-        self.remote_task = self.pool.submit(openclaw.pair_node, setup_code=code)
-        self.poll_remote()
-
-    def start_openclaw_node(self):
-        """Start the saved remote node without requiring the panel to be open."""
-        if self.openclaw_node and self.openclaw_node.is_running():
-            return
-        try:
-            self.openclaw_node = openclaw.OpenClawNode(
-                on_status=lambda state, detail: self.remote_updates.append(
-                    (state, detail)
-                ),
-                on_event=self.remote_event,
-            )
-            self.openclaw_node.start()
-        except openclaw.OPENCLAW_ERRORS as exc:
-            self.openclaw_node = None
-            self.remote_status.configure(text=str(exc), fg=RED)
-            return
-        self.remote_toggle.configure(text="断开节点")
-        self.poll_remote()
-
-    def toggle_openclaw(self):
-        if self.openclaw_node:
-            self.remote_task = self.pool.submit(self.openclaw_node.stop)
-            self.remote_status.configure(text="正在断开…", fg=MUTED)
-            return
-        self.start_openclaw_node()
-
-    def remote_event(self, record):
-        if record["command"] in ("clawslip.print", "system.notify"):
-            status = record["result"].get("status")
-            detail = {"preview": "已保存远程预览", "sent": "打印机已应答"}.get(
-                status, "发送失败，请检查设备"
-            )
-            self.remote_updates.append(("connected", detail))
-
-    def poll_remote(self):
-        self.remote_timer = None
-        self.set_widget_state(self.remote_pair, "disabled")
-        self.set_widget_state(self.remote_clear, "disabled")
-        if self.remote_task:
-            self.set_widget_state(self.remote_toggle, "disabled")
-            if self.remote_task.done():
-                task, self.remote_task = self.remote_task, None
-                self.openclaw_node = None
-                self.remote_updates.clear()
-                self.refresh_openclaw()
-                if task.exception():
-                    self.remote_status.configure(text=str(task.exception()), fg=RED)
-                elif task.result():
-                    if task.result()["status"] == "pairing":
-                        self.remote_status.configure(text=task.result()["detail"])
-                    else:
-                        self.toggle_openclaw()
-                return
-        elif self.openclaw_node:
-            running = self.openclaw_node.is_running()
-            if not running:
-                self.openclaw_node = None
-                self.refresh_openclaw()
-            while self.remote_updates:
-                state, detail = self.remote_updates.popleft()
-                label = {
-                    "connected": "在线",
-                    "connecting": "连接中",
-                    "pairing": "待批准",
-                    "error": "连接失败",
-                    "disconnected": "已断开",
-                }.get(state, state)
-                self.remote_button.configure(text="OpenClaw  ·  " + label)
-                self.remote_status.configure(
-                    text=detail, fg=RED if state == "error" else MUTED
-                )
-            if not running:
-                return
-        self.remote_timer = self.root.after(150, self.poll_remote)
-
-    def clear_openclaw(self):
-        if not messagebox.askyesno(
-            "清除配对", "删除本机节点身份？再次连接需要新的设置码。", parent=self.root
-        ):
-            return
-        try:
-            openclaw.clear_config()
-            self.refresh_openclaw()
-        except service.ERRORS as exc:
-            self.remote_status.configure(text=str(exc), fg=RED)
 
     def update_action(self, *_):
         self.send.configure(
