@@ -111,3 +111,8 @@ python tools/build.py
   </picture><br>
   <sub>ClawSlip · 小票蟹　/　<a href="LICENSE">MIT License</a></sub>
 </p>
+
+
+## Orca monitoring scope
+
+Automatic monitoring follows primary local user sessions only. Bot workspaces (including `Bots`) and child or subagent sessions are ignored. A completed or waiting session keeps monitoring active. The client labels a manual pause separately from a send failure that stops monitoring.

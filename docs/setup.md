@@ -114,3 +114,8 @@ Pillow 使用微软雅黑生成 384 点宽单色图，原尺寸粘贴抬头。�
 互操作参考资料包括 [A5 帧和时序](https://github.com/Orangray-MDJX/paperang-p1-connect/blob/HEAD/docs/protocol-a5.md)、[旧版 P1](https://github.com/wuhan005/paperang-p1) 和 [Gen2](https://github.com/createskyblue/paperang-miaomiaoji-tool-gen2)。第三方设备测试结果仅供参考。
 
 已在同一台 Paperang P1L 上通过 USB 查询型号、状态和蓝牙地址，通过经典蓝牙完成 Gen2 中文试印和走纸调整。USB 实印与反向实印尚未验证。自动化测试还覆盖公开帧样本、模拟设备、Windows 命名管道、分包、缺纸、损坏帧、空读、超时和连接关闭。
+
+
+## Orca monitoring scope
+
+Automatic monitoring follows primary local user sessions only. Bot workspaces (including `Bots`) and child or subagent sessions are ignored. A completed or waiting session keeps monitoring active. The client labels a manual pause separately from a send failure that stops monitoring.
