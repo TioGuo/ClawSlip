@@ -5,7 +5,7 @@ import unittest
 from concurrent.futures import Future
 from unittest.mock import patch
 
-from clawslip.desktop import OPENCLAW_INSTALL_PROMPT, App
+from clawslip.desktop import OPENCLAW_NOTIFY_PROMPT, OPENCLAW_SETUP_CMD, App
 from clawslip.orca import Monitor
 
 
@@ -43,17 +43,15 @@ class DesktopTests(unittest.TestCase):
             self.assertIn("https://github.com/TioGuo/ClawSlip/releases/latest", prompt)
             self.assertIn("skills/clawslip", prompt)
             self.assertIn("--preview", prompt)
-            self.assertIn("openclaw plugins install", prompt)
-            self.assertIn("archive/refs/tags/v0.5.5.zip", prompt)
-            self.assertIn("plugins.entries.clawslip", prompt)
-            self.assertIn("clawslip_print", prompt)
+            self.assertIn("system.notify", prompt)
+            self.assertIn(OPENCLAW_SETUP_CMD, prompt)
             self.assertNotIn(os.environ["USERPROFILE"], prompt)
             append.side_effect = tk.TclError()
             app.copy_prompt()
             self.assertIn("暂不可用", app.status.cget("text"))
 
     @patch("clawslip.desktop.discover", return_value={})
-    def test_copy_openclaw_prompt(self, _devices):
+    def test_copy_openclaw_actions(self, _devices):
         root = tk.Tk()
         root.withdraw()
         app = App(root)
@@ -62,15 +60,17 @@ class DesktopTests(unittest.TestCase):
             patch.object(root, "clipboard_clear"),
             patch.object(root, "clipboard_append") as append,
         ):
+            app.copy_openclaw_command()
+            self.assertEqual(append.call_args.args[0], OPENCLAW_SETUP_CMD)
             app.copy_openclaw_prompt()
             prompt = append.call_args.args[0]
-            self.assertEqual(prompt, OPENCLAW_INSTALL_PROMPT)
-            self.assertIn("openclaw plugins install", prompt)
-            self.assertIn("plugins.entries.clawslip.config.mode=auto", prompt)
-            self.assertIn("clawslip_print", prompt)
-            self.assertIn("preview:true", prompt)
-            self.assertIn("openclaw qr --limited --setup-code-only", prompt)
-            self.assertIn("Pair and connect", prompt)
+            self.assertEqual(prompt, OPENCLAW_NOTIFY_PROMPT)
+            self.assertIn("system.notify", prompt)
+            self.assertIn("ClawSlip P1", prompt)
+            self.assertNotIn("openclaw plugins install", prompt)
+
+        app.remote_event({"command": "system.notify", "result": {"status": "sent"}})
+        self.assertEqual(app.remote_updates[-1], ("connected", "打印机已应答"))
 
     @patch("clawslip.desktop.discover", return_value={})
     @patch("clawslip.desktop.filedialog.askdirectory")
