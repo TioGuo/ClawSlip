@@ -1,8 +1,9 @@
 import json
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
-from clawslip.orca import Monitor
+from clawslip.orca import Monitor, snapshot
 
 
 class OrcaTests(unittest.TestCase):
@@ -86,3 +87,56 @@ class OrcaTests(unittest.TestCase):
         self.assertIn("Beta", submit.call_args_list[1].args[1])
         self.assertNotIn("sensitive", str(submit.call_args_list))
         self.assertNotIn("--worktree", command.call_args.args[0])
+
+    @patch.dict("os.environ", ORCA_CLI_COMMAND="orca.exe")
+    @patch("clawslip.orca.subprocess.run")
+    def test_snapshot_ignores_bot_workspaces_and_child_agents(self, command):
+        agents = [
+            {
+                "orcaSessionId": "main",
+                "worktreeId": "normal",
+                "repo": "ClawSlip",
+                "workspace": "master",
+                "state": "working",
+                "hostId": "local",
+            },
+            {
+                "orcaSessionId": "bot",
+                "worktreeId": "bot-worktree",
+                "repo": "ClawSlip",
+                "workspace": "master",
+                "state": "working",
+                "hostId": "local",
+            },
+            {
+                "orcaSessionId": "child",
+                "worktreeId": "normal",
+                "repo": "ClawSlip",
+                "workspace": "master",
+                "state": "working",
+                "hostId": "local",
+            },
+        ]
+        inventory = {
+            "worktrees": [
+                {"worktreeId": "bot-worktree", "repo": "Bots", "botHome": True},
+                {
+                    "worktreeId": "normal",
+                    "repo": "ClawSlip",
+                    "agents": [
+                        {"orcaSessionId": "main", "parentPaneKey": None},
+                        {"orcaSessionId": "child", "parentPaneKey": "main-pane"},
+                    ],
+                },
+            ]
+        }
+
+        def run(args, **_kwargs):
+            if args[1:3] == ["agent", "list"]:
+                payload = {"result": {"agents": agents}}
+            else:
+                payload = {"result": inventory}
+            return SimpleNamespace(returncode=0, stdout=json.dumps(payload))
+
+        command.side_effect = run
+        self.assertEqual(snapshot(), {("normal", "main"): ("working", "ClawSlip")})

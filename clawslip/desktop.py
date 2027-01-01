@@ -831,14 +831,24 @@ class App:
             else "下次打开时暂停监听。当前监听状态不变。"
         )
 
-    def toggle_monitor(self):
-        if self.monitor:
-            self.monitor.stop()
-            self.monitor = None
-            self.scope.configure(state="readonly")
-            self.toggle.configure(text="开始监听")
+    def stop_monitor(self, reason="manual"):
+        monitor = self.monitor
+        if monitor is None:
+            return
+        monitor.stop()
+        self.monitor = None
+        self.scope.configure(state="readonly")
+        self.toggle.configure(text="开始监听")
+        if reason == "manual":
             self.monitor_state("已手动暂停")
             self.report("已手动暂停 Orca 监听，已开始的发送会继续。")
+        elif reason == "error":
+            self.monitor_state("发送失败 · 监听已停止")
+            self.report("监听已停止。请检查打印机和连接后再重新开始。", True)
+
+    def toggle_monitor(self):
+        if self.monitor:
+            self.stop_monitor("manual")
             return
         try:
             output = service.load()["device"]
@@ -870,9 +880,8 @@ class App:
                 self.report(str(future.exception()), True)
                 self.root.after(15000, self.poll, monitor)
                 return
-            self.toggle_monitor()
-            self.monitor_state("发送失败 · 监听已停止")
-            self.report(f"监听已停止。{future.exception()}", True)
+            self.stop_monitor("error")
+            self.report(f"监听错误：{future.exception()}", True)
             return
         if self.workspace.cget("text").endswith("重试"):
             self.report("Orca 已恢复连接。")
@@ -883,6 +892,9 @@ class App:
                 "done": "会话已完成",
                 "waiting": "会话等待处理",
             }.get(receipt.get("event"), "会话状态已更新")
+            self.monitor_state(
+                f"{event} · 监听中 · {monitor.workspace_count} 个工作区"
+            )
             self.report(f"Orca {event}，小票已处理  {receipt['status']}")
         self.root.after(5000, self.poll, monitor)
 

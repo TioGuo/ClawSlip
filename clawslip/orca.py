@@ -13,6 +13,55 @@ from .service import submit
 STATES = {"working", "waiting", "blocked", "done"}
 
 
+def _is_primary_session(agent):
+    """Keep user-facing sessions and ignore bots and child agents."""
+    if agent.get("parentPaneKey"):
+        return False
+    if agent.get("parentAgentId") or agent.get("parentSessionId"):
+        return False
+    if agent.get("isSubagent") is True or agent.get("subagent") is True:
+        return False
+    if str(agent.get("kind") or "").lower() in {"subagent", "worker"}:
+        return False
+    if str(agent.get("repo") or "").strip().lower() == "bots":
+        return False
+    return not (agent.get("bot") or agent.get("botHome"))
+
+
+def _ignored_sessions(cli):
+    """Read worktree metadata to exclude Bot workspaces and child agents."""
+    try:
+        result = subprocess.run(
+            [cli, "worktree", "ps", "--json"],
+            check=False,
+            capture_output=True,
+            timeout=12,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        if result.returncode:
+            return set(), set()
+        payload = json.loads(result.stdout).get("result", {})
+    except (OSError, subprocess.TimeoutExpired, ValueError, TypeError):
+        return set(), set()
+
+    ignored_worktrees = set()
+    ignored_sessions = set()
+    for worktree in payload.get("worktrees", []):
+        worktree_id = worktree.get("worktreeId")
+        if (
+            str(worktree.get("repo") or "").strip().lower() == "bots"
+            or worktree.get("bot")
+            or worktree.get("botHome")
+        ) and worktree_id:
+            ignored_worktrees.add(worktree_id)
+        for agent in worktree.get("agents", []):
+            if agent.get("parentPaneKey"):
+                session = agent.get("orcaSessionId")
+                if session:
+                    ignored_sessions.add(session)
+    return ignored_worktrees, ignored_sessions
+
+
 def snapshot(folder=None):
     cli = os.environ.get("ORCA_CLI_COMMAND") or shutil.which(
         "orca.exe", path=os.environ["PATH"]
@@ -40,12 +89,19 @@ def snapshot(folder=None):
     agents = payload.get("agents")
     if not isinstance(agents, list):
         raise TypeError("Orca 没有返回任务列表")
+    ignored_worktrees, ignored_sessions = _ignored_sessions(cli)
     sessions = {}
     for agent in agents:
         workspace = agent.get("worktreeId")
         session = agent.get("orcaSessionId")
         state = agent.get("state")
         if not session or state not in STATES:
+            continue
+        if (
+            not _is_primary_session(agent)
+            or workspace in ignored_worktrees
+            or session in ignored_sessions
+        ):
             continue
         if folder is None and (agent.get("hostId") != "local" or not workspace):
             continue

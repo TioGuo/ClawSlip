@@ -6,9 +6,28 @@ from concurrent.futures import Future
 from unittest.mock import patch
 
 from clawslip.desktop import OPENCLAW_INSTALL_PROMPT, App
+from clawslip.orca import Monitor
 
 
 class DesktopTests(unittest.TestCase):
+    @patch("clawslip.desktop.discover", return_value={})
+    def test_monitor_stop_reasons_are_distinct(self, _devices):
+        root = tk.Tk()
+        root.withdraw()
+        app = App(root)
+        self.addCleanup(app.close)
+
+        app.monitor = Monitor()
+        app.stop_monitor("manual")
+        manual = app.workspace.cget("text")
+
+        app.monitor = Monitor()
+        app.stop_monitor("error")
+        error = app.workspace.cget("text")
+
+        self.assertNotEqual(manual, error)
+        self.assertIsNone(app.monitor)
+
     @patch("clawslip.desktop.discover", return_value={})
     def test_copy_prompt(self, _devices):
         root = tk.Tk()
