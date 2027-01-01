@@ -5,7 +5,7 @@ import unittest
 from concurrent.futures import Future
 from unittest.mock import patch
 
-from clawslip.desktop import App
+from clawslip.desktop import OPENCLAW_INSTALL_PROMPT, App
 
 
 class DesktopTests(unittest.TestCase):
@@ -32,6 +32,24 @@ class DesktopTests(unittest.TestCase):
             append.side_effect = tk.TclError()
             app.copy_prompt()
             self.assertIn("暂不可用", app.status.cget("text"))
+
+    @patch("clawslip.desktop.discover", return_value={})
+    def test_copy_openclaw_prompt(self, _devices):
+        root = tk.Tk()
+        root.withdraw()
+        app = App(root)
+        self.addCleanup(app.close)
+        with (
+            patch.object(root, "clipboard_clear"),
+            patch.object(root, "clipboard_append") as append,
+        ):
+            app.copy_openclaw_prompt()
+            prompt = append.call_args.args[0]
+            self.assertEqual(prompt, OPENCLAW_INSTALL_PROMPT)
+            self.assertIn("openclaw plugins install", prompt)
+            self.assertIn("plugins.entries.clawslip.config.mode=auto", prompt)
+            self.assertIn("clawslip_print", prompt)
+            self.assertIn("preview:true", prompt)
 
     @patch("clawslip.desktop.discover", return_value={})
     @patch("clawslip.desktop.filedialog.askdirectory")

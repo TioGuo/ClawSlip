@@ -38,14 +38,16 @@ INSTALL_PROMPT = """请在运行当前 Agent 的 Windows x64 电脑上安装 Cla
 5. 运行 clawslip.exe status，再用 clawslip.exe send note "安装验证" --preview 指定一个全新的临时 PNG 文件，确认图片宽度为 384 像素。报告 CLI 和 Skill 的安装位置及验证结果，不要公开设备地址。只做预览，不实际打印，不修改默认设备，不开启自动监听。"""
 
 
-INSTALL_PROMPT += """
+OPENCLAW_INSTALL_PROMPT = """
 
 如果任务使用远程 OpenClaw，请另外在 Gateway 所在服务器安装插件。Windows CLI 不需要安装到服务器。
-6. 在服务器下载官方源码 ZIP：https://github.com/TioGuo/ClawSlip/archive/refs/tags/v0.5.2.zip，解压后执行：openclaw plugins install /path/to/ClawSlip-0.5.2/integrations/openclaw。
-7. 在 OpenClaw 配置中启用 plugins.entries.clawslip.enabled=true，并设置 config.mode=auto、config.autoNotify=true，然后重启 Gateway。
+6. 在服务器下载官方源码 ZIP：https://github.com/TioGuo/ClawSlip/archive/refs/tags/v0.5.2.zip，解压后执行：curl -L https://github.com/TioGuo/ClawSlip/archive/refs/tags/v0.5.2.zip -o ClawSlip-v0.5.2.zip\n   unzip -q ClawSlip-v0.5.2.zip\n   openclaw plugins install ./ClawSlip-0.5.2/integrations/openclaw。
+7. 在 OpenClaw 配置中启用 plugins.entries.clawslip.enabled=true，并设置 plugins.entries.clawslip.config.mode=auto、plugins.entries.clawslip.config.autoNotify=true，然后重启 Gateway。
 8. 确认工具列表出现 clawslip_print。先调用参数 {kind:"note", message:"远程连接验证", agent:"OpenClaw", preview:true} 做无纸预览，再按需去掉 preview 正式打印。Windows 打印节点在线只代表节点连接成功，不代表服务器插件已经安装。
 
 报告 CLI、Skill、OpenClaw 插件的安装位置和验证结果，不要公开设备地址、Token 或本机路径。"""
+
+INSTALL_PROMPT += "\n\n" + OPENCLAW_INSTALL_PROMPT
 
 
 def font(size=15, bold=False):
@@ -421,6 +423,15 @@ class App:
             return
         self.report("已复制。粘贴给 AI，即可让它安装 ClawSlip CLI 和 Skill。")
 
+    def copy_openclaw_prompt(self):
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(OPENCLAW_INSTALL_PROMPT)
+        except tk.TclError:
+            self.report("OpenClaw plugin prompt copy failed.", True)
+            return
+        self.remote_status.configure(text="OpenClaw plugin install prompt copied.", fg=MUTED)
+
     def remote_controls(self):
         panel = self.remote_panel
         self.label(38, 40, "远程 OpenClaw", 21, True, parent=panel)
@@ -438,18 +449,29 @@ class App:
         self.label(
             38, 180, "openclaw qr --limited --setup-code-only", 15, True, parent=panel
         )
-        self.label(38, 247, "02   在这里粘贴设置码", 16, True, parent=panel)
+        self.button(
+            38,
+            210,
+            384,
+            "OpenClaw / " + "复制安装提示词",
+            self.copy_openclaw_prompt,
+            WHITE,
+            MUTED,
+            34,
+            panel,
+        )
+        self.label(38, 260, "02   在这里粘贴设置码", 16, True, parent=panel)
         self.remote_code = tk.Entry(
             panel, show="●", font=font(14), relief="flat", bg=WHITE, fg=INK
         )
-        self.remote_code.place(x=38, y=288, width=246, height=40)
+        self.remote_code.place(x=38, y=300, width=246, height=40)
         self.remote_code.bind("<Return>", lambda _: self.remote_pair.invoke())
         self.remote_pair = self.button(
-            294, 288, 128, "配对并连接", self.pair_openclaw, INK, WHITE, 40, panel
+            294, 300, 128, "配对并连接", self.pair_openclaw, INK, WHITE, 40, panel
         )
         self.label(
             38,
-            347,
+            360,
             "仅连接你信任的服务器。设置码请勿发给 AI。",
             14,
             False,
