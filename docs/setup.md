@@ -86,13 +86,23 @@ USB 使用系统 usbprint.sys 双向接口，筛选 VID 4348、PID 5584。该标
 
 ## OpenClaw
 
-可选扩展在 `integrations/openclaw`。桌面端可以把当前 Windows 电脑注册为 `ClawSlip P1` Node，让远程 OpenClaw Gateway 通过出站 WebSocket 调用本机打印机。Gateway 不需要访问 USB、蓝牙或 Windows 监听端口。扩展只取 success 布尔值，自动提醒发送固定文本，不传递 messages、error 或个人路径。
+Windows 客户端可以把当前电脑注册为 `ClawSlip P1` 远程 Node，让 OpenClaw Gateway 通过出站 WebSocket 直接出纸，不需要把打印机或监听端口暴露到公网。
+
+### 推荐方式：零插件接入（原生 `system.notify`）
+
+无需在 OpenClaw 服务器安装插件、修改配置或重启 Gateway：
+
+1. 在 Gateway 所在机器运行 `openclaw qr --limited --setup-code-only` 获取设置码（客户端「远程 OpenClaw」内提供「复制获取命令」按钮）。
+2. 在客户端「远程 OpenClaw」粘贴设置码，点「配对并连接」。若 Gateway 要求人工批准设备，先批准设备，再点「连接节点」。客户端使用 Windows DPAPI 加密保存设备私钥与 device token，配置文件不保留明文凭据。
+3. 配对在线后，直接让 OpenClaw 通过内置 `nodes` 通知（`system.notify`）发给 `ClawSlip P1` 即可打印小票（也可点「复制通知规则」把简短约束粘贴给 Agent）。标题会自动映射为 `done` / `approval` / `question` / `waiting` / `error` / `note`，超长文本自动截断为 500 字符。
+
+### 可选方式：安装服务端插件（每轮结束自动出纸）
+
+仅在需要 `agent_end` 钩子自动出纸或 `clawslip_print` 专用工具时，才需要在服务器安装 `integrations/openclaw`：
 
 1. 在便携包根目录执行 `openclaw plugins install .\integrations\openclaw`。宿主要求审查权限时，按实际信任范围决定是否启用，并允许 `conversationAccess: read`。若宿主阻止 typed `agent_end` hook，在 `plugins.entries.clawslip.hooks` 中设置 `allowConversationAccess: true`。
-2. 在服务器上运行 `openclaw qr --limited --setup-code-only`，复制输出的设置码。也可以在受信任的 Gateway 上使用 `--url` 和临时 bootstrap token 生成设置码。
-3. 打开 Windows 客户端的「远程 OpenClaw」，粘贴设置码并点击「配对并连接」。Gateway 需要人工批准设备时，先批准设备，再点击「连接节点」。客户端使用 Windows DPAPI 加密保存设备私钥、bootstrap token 和 device token，配置文件不会保存这些凭据的明文。
-4. 在 OpenClaw 中把 Node 命令策略放行给 `clawslip.print` 和 `clawslip.status`。远程 Agent 可使用 `clawslip_print`，传入 `kind`、`message`、可选 `agent`、`orientation` 和 `preview`。小票仍只打印短摘要。
-5. 用 `clawslip_print` 设置 `preview: true` 做一次无纸验证，再按需开启自动结束提醒。接入结束回调后，Skill 只处理审批、提问和主动打印，避免完成/报错重复出纸。
+2. 在 OpenClaw 中放行 `clawslip.print` 和 `clawslip.status`。远程 Agent 可调用 `clawslip_print`，传入 `kind`、`message`、可选 `agent`、`orientation` 和 `preview`。扩展只取 `success` 布尔值，自动提醒发送固定文本，不传递 messages、error 或个人路径。
+3. 用 `clawslip_print` 设置 `preview: true` 做一次无纸验证，再按需开启自动结束提醒。
 
 命令行也可以完成配对和常驻节点连接。
 
@@ -105,7 +115,7 @@ USB 使用系统 usbprint.sys 双向接口，筛选 VID 4348、PID 5584。该标
 
 带凭据的 `ws://` 地址默认拒绝。受控的本地网络测试可以显式加上 `--allow-insecure`，生产 Gateway 应使用 `wss://`。
 
-`openclaw run` 会在断线后自动重连，并依次尝试设置码中的备用 Gateway 地址。节点只注册 `clawslip.print` 和 `clawslip.status`，拒绝其他命令。设置码、设备私钥和 device token 不会写入日志或小票。真实 Gateway 的审批界面与策略名称会随 OpenClaw 版本变化，按宿主版本核对后再启用。
+`openclaw run` 会在断线后自动重连，并依次尝试设置码中的备用 Gateway 地址。节点只注册 `system.notify`、`clawslip.print` 和 `clawslip.status`，拒绝其他命令。设置码、设备私钥和 device token 不会写入日志或小票。真实 Gateway 的审批界面与策略名称会随 OpenClaw 版本变化，按宿主版本核对后再启用。
 
 ## 设备协议与验证
 

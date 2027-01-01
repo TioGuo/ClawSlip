@@ -53,7 +53,7 @@
 | --- | --- | --- |
 | [ClawSlip Skill](skills/clawslip/SKILL.md) | 任务完成、审批、提问、报错、主动打印 | Agent 写一两句摘要，调用本机 CLI |
 | [Orca 工作区](docs/setup.md#orca) | 一轮结束或等待人工处理 | 默认打开即监听全部本机工作区，可关闭「打开时监听」或改选单个目录 |
-| [OpenClaw 扩展](docs/setup.md#openclaw) | 远程完成、审批、提问与报错 | Windows 客户端配对为远程 Node，Gateway 通过 `clawslip_print` 调用 |
+| [OpenClaw 远程节点](docs/setup.md#openclaw) | 远程完成、审批、提问与报错 | 配对为远程 Node 后直接用原生 `system.notify` 出纸，无需装服务端插件；可选装扩展启用每轮自动出纸 |
 | [CLI 与 JSON](docs/setup.md#cli-契约) | 自己的脚本和自动化 | 调用 `send` 或通过标准输入调用 `event` |
 
 Orca 的等待状态无法区分审批和提问，结束状态也不保证任务成功。要打印具体原因，可让 Agent 主动上报。每类事件选一个来源，避免重复出纸。审批和回答始终在原会话完成。远程 OpenClaw 通过出站 WebSocket 连接这台 Windows 电脑，不需要把打印机或监听端口暴露到公网。客户端默认打开「打开时监听」，也会自动握手已保存的 USB 或蓝牙打印机，不会因为自动连接而出纸。
@@ -77,7 +77,7 @@ Orca 的等待状态无法区分审批和提问，结束状态也不保证任务
 | Paperang P1L · 经典蓝牙 | Windows 主动发现未配对设备，Gen2 直连并完成中文试印。尾部走纸调至 192 点，约 24 毫米 |
 | Paperang P1L · USB | 系统 USBPRINT 驱动握手成功，已读取型号、设备状态和蓝牙地址。尚未通过 USB 试印 |
 | 打印方向 | 正向已实印。反向已验证整张点阵旋转、PNG 和客户端预览，尚未实印 |
-| Agent 宿主 | Orca 自动监听、远程 OpenClaw Node 配对、`clawslip.status` 与预览打印已在隔离 Gateway 验证。真实服务器仍需用户按设置码配对 |
+| Agent 宿主 | Orca 自动监听、远程 OpenClaw Node 配对、`system.notify`、`clawslip.status` 与预览打印已在隔离 Gateway 验证。真实服务器仍需用户按设置码配对 |
 
 其他固件的兼容性请以实际连接为准。ClawSlip 是独立开发的开源项目，与设备厂商无关联。
 
