@@ -14,9 +14,9 @@ RESTORE = wc.WM_APP + 41
 NOTIFY = wc.WM_APP + 42
 
 
-def restore_existing():
+def restore_existing(show=True):
     hwnd = gui.FindWindow(CLASS, None)
-    if hwnd:
+    if hwnd and show:
         gui.PostMessage(hwnd, RESTORE, 0, 0)
     return bool(hwnd)
 
@@ -77,6 +77,11 @@ class Tray:
             gui.AppendMenu(
                 menu, wc.MF_STRING, 2, "停止监听" if self.app.monitor else "开始监听"
             )
+            if hasattr(self.app, "launch_at_login"):
+                flags = wc.MF_STRING | (
+                    wc.MF_CHECKED if self.app.launch_at_login.get() else 0
+                )
+                gui.AppendMenu(menu, flags, 4, "开机自启")
             gui.AppendMenu(menu, wc.MF_SEPARATOR, 0, "")
             gui.AppendMenu(menu, wc.MF_STRING, 3, "退出 ClawSlip")
             x, y = gui.GetCursorPos()
@@ -86,12 +91,14 @@ class Tray:
                 menu, wc.TPM_RETURNCMD | wc.TPM_RIGHTBUTTON, x, y, 0, self.hwnd, None
             )
             gui.PostMessage(self.hwnd, wc.WM_NULL, 0, 0)
-            if action in (1, 2, 3):
-                self.app.root.after_idle(
-                    (self.app.restore, self.app.toggle_monitor, self.app.close)[
-                        action - 1
-                    ]
-                )
+            handlers = {
+                1: self.app.restore,
+                2: self.app.toggle_monitor,
+                3: self.app.close,
+                4: self.app.toggle_launch_at_login_from_tray,
+            }
+            if action in handlers:
+                self.app.root.after_idle(handlers[action])
         finally:
             gui.DestroyMenu(menu)
 

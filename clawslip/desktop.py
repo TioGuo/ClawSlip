@@ -1,13 +1,14 @@
 """Windows desktop client for printing, Orca monitoring and remote OpenClaw."""
 
+import sys
 import tkinter as tk
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tkinter import filedialog
 
-from PIL import Image, ImageDraw, ImageTk
+from PIL import ImageTk
 
-from clawslip import openclaw, service
+from clawslip import autostart, openclaw, service
 from clawslip.desktop_prompts import (
     INSTALL_PROMPT,
     OPENCLAW_NOTIFY_PROMPT,
@@ -30,6 +31,7 @@ from clawslip.desktop_ui import (
     UiMixin,
     font,
     logo,
+    make_switch_images,
 )
 from clawslip.devices import discover, scan
 from clawslip.orca import Monitor
@@ -71,6 +73,8 @@ class App(UiMixin, RemoteOpenClawMixin):
         self.openclaw_node = None
         self.tray = None
         self.busy = False
+        self.switch_images = make_switch_images()
+        self.launch_at_login = tk.BooleanVar(value=autostart.is_enabled())
         self.header()
         self.right = tk.Frame(root, bg=CREAM)
         self.right.place(x=490, y=68, width=460, height=592)
@@ -144,15 +148,6 @@ class App(UiMixin, RemoteOpenClawMixin):
         self.section(507, "Orca 工作区")
         self.autostart_off = service.home() / "orca-autostart.off"
         self.autostart = tk.BooleanVar(value=not self.autostart_off.exists())
-        self.switch_images = []
-        for color, x in (("#C2CCD6", 2), ("#168569", 14)):
-            switch = Image.new("RGBA", (90, 54))
-            pen = ImageDraw.Draw(switch)
-            pen.rounded_rectangle((0, 0, 89, 53), 27, fill=color)
-            pen.ellipse((3 * x, 6, 3 * x + 41, 47), fill=WHITE)
-            self.switch_images.append(
-                ImageTk.PhotoImage(switch.resize((30, 18), Image.Resampling.LANCZOS))
-            )
         tk.Checkbutton(
             root,
             text="  打开时监听",
@@ -390,8 +385,10 @@ class App(UiMixin, RemoteOpenClawMixin):
         if self.tray:
             self.tray.update(text)
 
-    def startup(self):
+    def startup(self, *, background=False):
         self.enable_tray()
+        if background and self.tray:
+            self.hide()
         if self.autostart.get() and self.monitor is None:
             self.toggle_monitor()
         try:
@@ -403,6 +400,24 @@ class App(UiMixin, RemoteOpenClawMixin):
             self.start(service.connect, config["device"], config["protocol"])
         if openclaw.load_config() is not None:
             self.start_openclaw_node()
+
+    def save_launch_at_login(self):
+        desired = bool(self.launch_at_login.get())
+        try:
+            autostart.set_enabled(desired)
+        except OSError as exc:
+            self.launch_at_login.set(not desired)
+            self.report(f"无法更新开机自启设置：{exc}", True)
+            return
+        self.report(
+            "已开启开机自启，登录 Windows 后自动在后台托盘运行。"
+            if desired
+            else "已关闭开机自启。"
+        )
+
+    def toggle_launch_at_login_from_tray(self):
+        self.launch_at_login.set(not self.launch_at_login.get())
+        self.save_launch_at_login()
 
     def save_autostart(self):
         try:
@@ -524,8 +539,14 @@ class App(UiMixin, RemoteOpenClawMixin):
         self.root.destroy()
 
 
-if __name__ == "__main__" and not restore_existing():
-    window = tk.Tk()
-    client = App(window)
-    client.startup()
-    window.mainloop()
+if __name__ == "__main__":
+    background = "--background" in sys.argv[1:]
+    if not restore_existing(show=not background):
+        window = tk.Tk()
+        if background:
+            window.withdraw()
+        client = App(window)
+        client.startup(background=background)
+        if background and not client.tray:
+            window.deiconify()
+        window.mainloop()

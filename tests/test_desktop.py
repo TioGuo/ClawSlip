@@ -3,7 +3,7 @@ import tempfile
 import tkinter as tk
 import unittest
 from concurrent.futures import Future
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from clawslip.desktop import OPENCLAW_NOTIFY_PROMPT, OPENCLAW_SETUP_CMD, App
 from clawslip.orca import Monitor
@@ -209,3 +209,41 @@ class DesktopTests(unittest.TestCase):
                 start_node.assert_called_once_with()
             finally:
                 app.close()
+
+    @patch("clawslip.desktop.discover", return_value={})
+    @patch("clawslip.desktop.autostart.is_enabled", return_value=False)
+    @patch("clawslip.desktop.autostart.set_enabled")
+    def test_launch_at_login_toggle_and_error_rollback(self, set_enabled, _is_enabled, _devices):
+        root = tk.Tk()
+        root.withdraw()
+        app = App(root)
+        self.addCleanup(app.close)
+
+        self.assertFalse(app.launch_at_login.get())
+        app.launch_at_login.set(True)
+        app.save_launch_at_login()
+        set_enabled.assert_called_once_with(True)
+        self.assertIn("已开启开机自启", app.status.cget("text"))
+
+        set_enabled.side_effect = OSError("access denied")
+        app.toggle_launch_at_login_from_tray()
+        self.assertTrue(app.launch_at_login.get())
+        self.assertIn("无法更新开机自启", app.status.cget("text"))
+
+    @patch("clawslip.desktop.discover", return_value={})
+    @patch("clawslip.desktop.openclaw.load_config", return_value=None)
+    @patch.object(App, "poll")
+    def test_background_startup_hides_when_tray_ready(self, _poll, _openclaw, _devices):
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, CLAWSLIP_HOME=home):
+            root = tk.Tk()
+            root.withdraw()
+            app = App(root)
+            self.addCleanup(app.close)
+            fake_tray = MagicMock()
+            with (
+                patch.object(app, "enable_tray", side_effect=lambda: setattr(app, "tray", fake_tray)),
+                patch.object(app, "hide") as hide,
+            ):
+                app.startup(background=True)
+                hide.assert_called_once_with()
+            app.tray = None

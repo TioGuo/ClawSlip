@@ -37,6 +37,19 @@ def logo(path, width):
         )
 
 
+def make_switch_images():
+    images = []
+    for color, x in (("#C2CCD6", 2), ("#168569", 14)):
+        switch = Image.new("RGBA", (90, 54))
+        pen = ImageDraw.Draw(switch)
+        pen.rounded_rectangle((0, 0, 89, 53), 27, fill=color)
+        pen.ellipse((3 * x, 6, 3 * x + 41, 47), fill=WHITE)
+        images.append(
+            ImageTk.PhotoImage(switch.resize((30, 18), Image.Resampling.LANCZOS))
+        )
+    return images
+
+
 class UiMixin:
     def header(self):
         # The Tk wrapper retains its native taskbar entry, system menu and Alt+F4.
@@ -48,6 +61,25 @@ class UiMixin:
         mark.place(x=30, rely=0.5, anchor="w")
         for area in (bar, mark):
             area.bind("<ButtonPress-1>", self.drag)
+        tk.Checkbutton(
+            bar,
+            text="  开机自启",
+            image=self.switch_images[0],
+            selectimage=self.switch_images[1],
+            compound="left",
+            indicatoron=False,
+            relief="flat",
+            offrelief="flat",
+            selectcolor=WHITE,
+            bd=0,
+            variable=self.launch_at_login,
+            command=self.save_launch_at_login,
+            font=font(14),
+            bg=WHITE,
+            fg=MUTED,
+            activebackground=WHITE,
+            cursor="hand2",
+        ).place(x=208, y=18, height=30)
         self.button(346, 16, 140, "复制安装提示词", self.copy_prompt, WHITE, MUTED)
         self.remote_button = self.button(
             496, 16, 159, "远程 OpenClaw", self.show_remote
