@@ -10,7 +10,10 @@ from threading import Event
 
 from .service import submit
 
-STATES = {"working", "waiting", "blocked", "done"}
+STATES = {"working", "waiting", "blocked", "done", "interrupted", "error"}
+INTERRUPTED_OUTCOMES = {"cancellation", "cancelled", "canceled", "interrupted", "aborted"}
+INTERRUPTED_STATUSES = {"interrupted", "cancelled", "canceled", "aborted"}
+ERROR_OUTCOMES = {"error", "failure", "failed"}
 
 
 def _is_primary_session(agent):
@@ -26,8 +29,37 @@ def _is_primary_session(agent):
     return not (agent.get("bot") and agent.get("botHome") is not True)
 
 
-def _ignored_sessions(cli):
-    """Read worktree metadata to exclude child worktrees and child/subagent panes."""
+def _session_detail(agent):
+    main = agent.get("mainAgent") if isinstance(agent.get("mainAgent"), dict) else {}
+    activity = agent.get("activity") if isinstance(agent.get("activity"), dict) else {}
+    return {
+        "interrupted": agent.get("interrupted") is True,
+        "outcome": str(main.get("outcome") or agent.get("outcome") or "").strip().lower(),
+        "activity_status": str(activity.get("status") or "").strip().lower(),
+    }
+
+
+def _effective_state(state, agent, meta=None):
+    if state != "done":
+        return state
+    merged = _session_detail(agent)
+    if meta:
+        merged["interrupted"] = merged["interrupted"] or meta.get("interrupted") is True
+        merged["outcome"] = merged["outcome"] or meta.get("outcome", "")
+        merged["activity_status"] = merged["activity_status"] or meta.get("activity_status", "")
+    if (
+        merged["interrupted"]
+        or merged["outcome"] in INTERRUPTED_OUTCOMES
+        or merged["activity_status"] in INTERRUPTED_STATUSES
+    ):
+        return "interrupted"
+    if merged["outcome"] in ERROR_OUTCOMES:
+        return "error"
+    return "done"
+
+
+def _worktree_metadata(cli):
+    """Read worktree metadata for child filtering and turn interruption status."""
     try:
         result = subprocess.run(
             [cli, "worktree", "ps", "--json"],
@@ -37,13 +69,14 @@ def _ignored_sessions(cli):
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
         if result.returncode:
-            return set(), set()
+            return set(), set(), {}
         payload = json.loads(result.stdout).get("result", {})
     except (OSError, subprocess.TimeoutExpired, ValueError, TypeError):
-        return set(), set()
+        return set(), set(), {}
 
     ignored_worktrees = set()
     ignored_sessions = set()
+    session_meta = {}
     for worktree in payload.get("worktrees", []):
         worktree_id = worktree.get("worktreeId")
         is_child_worktree = bool(
@@ -54,11 +87,13 @@ def _ignored_sessions(cli):
         if is_child_worktree and worktree_id:
             ignored_worktrees.add(worktree_id)
         for agent in worktree.get("agents", []):
+            session = agent.get("orcaSessionId")
             if agent.get("parentPaneKey"):
-                session = agent.get("orcaSessionId")
                 if session:
                     ignored_sessions.add(session)
-    return ignored_worktrees, ignored_sessions
+            elif session:
+                session_meta[session] = _session_detail(agent)
+    return ignored_worktrees, ignored_sessions, session_meta
 
 
 def snapshot(folder=None):
@@ -88,7 +123,7 @@ def snapshot(folder=None):
     agents = payload.get("agents")
     if not isinstance(agents, list):
         raise TypeError("Orca 没有返回任务列表")
-    ignored_worktrees, ignored_sessions = _ignored_sessions(cli)
+    ignored_worktrees, ignored_sessions, session_meta = _worktree_metadata(cli)
     sessions = {}
     for agent in agents:
         workspace = agent.get("worktreeId")
@@ -104,6 +139,7 @@ def snapshot(folder=None):
             continue
         if folder is None and (agent.get("hostId") != "local" or not workspace):
             continue
+        effective = _effective_state(state, agent, session_meta.get(session))
         name = agent.get("workspace") or ""
         repo = agent.get("repo") or ""
         if folder is not None:
@@ -112,7 +148,7 @@ def snapshot(folder=None):
             name = f"{repo} / {name}"
         else:
             name = repo or name
-        sessions[workspace, session] = (state, (name or "Orca")[:32])
+        sessions[workspace, session] = (effective, (name or "Orca")[:32])
     return sessions
 
 
@@ -144,6 +180,10 @@ class Monitor:
             if state == "done":
                 receipt = submit("done", f"{name} 本轮已结束，请查看结果。", "Orca")
                 receipt["event"] = "done"
+                yield receipt
+            elif state == "error":
+                receipt = submit("error", f"{name} 本轮报错，请返回会话检查。", "Orca")
+                receipt["event"] = "error"
                 yield receipt
             elif state in ("blocked", "waiting") and old not in ("blocked", "waiting"):
                 receipt = submit("waiting", f"{name} 需要你处理，请返回会话。", "Orca")

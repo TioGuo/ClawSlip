@@ -196,3 +196,97 @@ class OrcaTests(unittest.TestCase):
                 ("bot-home", "bot-main"): ("working", "本地"),
             },
         )
+
+    @patch.dict("os.environ", ORCA_CLI_COMMAND="orca.exe")
+    @patch("clawslip.orca.submit")
+    @patch("clawslip.orca.subprocess.run")
+    def test_interrupted_turn_does_not_print_done_and_error_prints_error(
+        self, command, submit
+    ):
+        submit.side_effect = lambda kind, *_args, **_kw: {"status": "preview", "kind": kind}
+        stages = [
+            (
+                {"state": "working"},
+                {"interrupted": False, "mainAgent": {"state": "working"}},
+            ),
+            (
+                {"state": "done"},
+                {
+                    "interrupted": True,
+                    "mainAgent": {"state": "done", "outcome": "cancellation"},
+                    "activity": {"status": "interrupted"},
+                },
+            ),
+            (
+                {"state": "working"},
+                {"interrupted": False, "mainAgent": {"state": "working"}},
+            ),
+            (
+                {"state": "done"},
+                {
+                    "interrupted": False,
+                    "mainAgent": {"state": "done", "outcome": "error"},
+                    "activity": {"status": "done"},
+                },
+            ),
+            (
+                {"state": "working"},
+                {"interrupted": False, "mainAgent": {"state": "working"}},
+            ),
+            (
+                {"state": "done"},
+                {
+                    "interrupted": False,
+                    "mainAgent": {"state": "done", "outcome": "success"},
+                    "activity": {"status": "done"},
+                },
+            ),
+        ]
+        index = {"i": 0}
+
+        def run(args, **_kwargs):
+            agent_patch, meta_patch = stages[index["i"]]
+            if args[1:3] == ["agent", "list"]:
+                payload = {
+                    "result": {
+                        "agents": [
+                            {
+                                "orcaSessionId": "s1",
+                                "worktreeId": "wt1",
+                                "repo": "ClawSlip",
+                                "workspace": "master",
+                                "hostId": "local",
+                                **agent_patch,
+                            }
+                        ]
+                    }
+                }
+            else:
+                payload = {
+                    "result": {
+                        "worktrees": [
+                            {
+                                "worktreeId": "wt1",
+                                "repo": "ClawSlip",
+                                "agents": [
+                                    {
+                                        "orcaSessionId": "s1",
+                                        "parentPaneKey": None,
+                                        **meta_patch,
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                }
+            return SimpleNamespace(returncode=0, stdout=json.dumps(payload))
+
+        command.side_effect = run
+        monitor = Monitor()
+        emitted = []
+        for idx in range(len(stages)):
+            index["i"] = idx
+            emitted.extend(list(monitor.poll()))
+
+        self.assertEqual([call.args[0] for call in submit.call_args_list], ["error", "done"])
+        self.assertEqual([item["event"] for item in emitted], ["error", "done"])

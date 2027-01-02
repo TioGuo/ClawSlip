@@ -504,6 +504,7 @@ class App(UiMixin, RemoteOpenClawMixin):
             receipt = future.result()[-1]
             event = {
                 "done": "会话已完成",
+                "error": "会话报错",
                 "waiting": "会话等待处理",
             }.get(receipt.get("event"), "会话状态已更新")
             self.monitor_state(
