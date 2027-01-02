@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/TioGuo/ClawSlip/releases/latest"><strong>下载 Windows 版</strong></a>　·　<a href="#第一张小票">快速上手</a>　·　<a href="#接入-agent">接入 Agent</a>　·　<a href="docs/setup.md">使用指南</a>　·　<a href="#从源码运行">开发</a>
+  <a href="https://github.com/TioGuo/ClawSlip/releases/latest"><strong>下载 Windows 版</strong></a>　·　<a href="#第一张小票">快速上手</a>　·　<a href="#接入-agent">接入 Agent</a>　·　<a href="docs/setup.md">使用指南</a>　·　<a href="#从源码运行">开发</a>　·　<a href="#赞助支持">赞助支持</a>
 </p>
 
 ![用 ClawSlip 排版的三张数字样票，依次为提问、审批和任务完成](docs/slips.png)
@@ -101,6 +101,23 @@ python tools/build.py
 便携包位于 `dist/`。运行时锁文件和未修复公告说明见 [依赖策略](docs/dependencies.md)。开发与发布流程见 [AGENTS.md](AGENTS.md)。
 
 </details>
+
+## 赞助支持
+
+如果 ClawSlip 帮你的桌边喵喵机派上了用场，欢迎请作者喝杯咖啡、添卷热敏纸，支持项目持续维护。
+
+<table>
+  <tr>
+    <td align="center">
+      <img src="docs/sponsor/alipay.png" width="200" alt="支付宝赞助"><br>
+      <sub><strong>支付宝</strong></sub>
+    </td>
+    <td align="center">
+      <img src="docs/sponsor/wechat.png" width="200" alt="微信赞赏码"><br>
+      <sub><strong>微信赞赏</strong></sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
