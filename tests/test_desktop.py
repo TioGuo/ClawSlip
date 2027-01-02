@@ -195,9 +195,10 @@ class DesktopTests(unittest.TestCase):
         node.return_value.stop.assert_not_called()
 
     @patch("clawslip.desktop.discover", return_value={})
+    @patch.object(App, "start_update_check")
     @patch.object(App, "enable_tray")
     @patch.object(App, "poll")
-    def test_launch_monitor_and_opt_out(self, poll, tray, discover):
+    def test_launch_monitor_and_opt_out(self, poll, tray, _update, discover):
         with (
             tempfile.TemporaryDirectory() as home,
             patch.dict(os.environ, CLAWSLIP_HOME=home),
@@ -224,10 +225,11 @@ class DesktopTests(unittest.TestCase):
     @patch("clawslip.desktop.discover", return_value={})
     @patch("clawslip.desktop.openclaw.public_status", return_value={"configured": False, "paired": False})
     @patch("clawslip.desktop.openclaw.load_config", return_value={"url": "ws://test"})
+    @patch.object(App, "start_update_check")
     @patch.object(App, "start_openclaw_node")
     @patch.object(App, "poll")
     @patch.object(App, "enable_tray")
-    def test_startup_connects_saved_openclaw_node(self, tray, _poll, start_node, _config, _status, _devices):
+    def test_startup_connects_saved_openclaw_node(self, tray, _poll, start_node, start_update, _config, _status, _devices):
         with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, CLAWSLIP_HOME=home):
             root = tk.Tk()
             root.withdraw()
@@ -235,6 +237,7 @@ class DesktopTests(unittest.TestCase):
             try:
                 app.startup()
                 start_node.assert_called_once_with()
+                start_update.assert_called_once_with(silent=True)
             finally:
                 app.close()
 
@@ -260,8 +263,9 @@ class DesktopTests(unittest.TestCase):
 
     @patch("clawslip.desktop.discover", return_value={})
     @patch("clawslip.desktop.openclaw.load_config", return_value=None)
+    @patch.object(App, "start_update_check")
     @patch.object(App, "poll")
-    def test_background_startup_hides_when_tray_ready(self, _poll, _openclaw, _devices):
+    def test_background_startup_hides_when_tray_ready(self, _poll, _update, _openclaw, _devices):
         with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, CLAWSLIP_HOME=home):
             root = tk.Tk()
             root.withdraw()
@@ -275,3 +279,48 @@ class DesktopTests(unittest.TestCase):
                 app.startup(background=True)
                 hide.assert_called_once_with()
             app.tray = None
+
+    @patch("clawslip.desktop.discover", return_value={})
+    def test_about_panel_sponsor_qrs_and_update_notice(self, _devices):
+        root = tk.Tk()
+        root.withdraw()
+        app = App(root)
+        self.addCleanup(app.close)
+
+        self.assertEqual(len(app.qr_images), 2)
+        app.show_remote()
+        self.assertTrue(app.remote_panel.winfo_manager())
+        app.show_about()
+        self.assertTrue(app.about_panel.winfo_manager())
+        self.assertFalse(app.remote_panel.winfo_manager())
+
+        app._apply_update_result(
+            {
+                "current": "0.9.0",
+                "latest": "0.9.1",
+                "tag": "v0.9.1",
+                "hasUpdate": True,
+                "url": "https://github.com/TioGuo/ClawSlip/releases/tag/v0.9.1",
+            },
+            silent=True,
+        )
+        self.assertEqual(app.about_button.cget("text"), "有新版本")
+        self.assertIn("v0.9.1", app.update_status.cget("text"))
+        with patch("clawslip.desktop_about.webbrowser.open") as open_url:
+            app.open_release_page()
+            open_url.assert_called_once_with(
+                "https://github.com/TioGuo/ClawSlip/releases/tag/v0.9.1"
+            )
+
+        app._apply_update_result(
+            {
+                "current": "0.9.0",
+                "latest": "0.9.0",
+                "tag": "v0.9.0",
+                "hasUpdate": False,
+                "url": "https://github.com/TioGuo/ClawSlip/releases/tag/v0.9.0",
+            },
+            silent=False,
+        )
+        self.assertEqual(app.about_button.cget("text"), "关于")
+        self.assertIn("最新版本", app.update_status.cget("text"))

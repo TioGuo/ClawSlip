@@ -9,6 +9,7 @@ from tkinter import filedialog
 from PIL import ImageTk
 
 from clawslip import autostart, openclaw, service
+from clawslip.desktop_about import AboutMixin
 from clawslip.desktop_prompts import (
     INSTALL_PROMPT,
     OPENCLAW_NOTIFY_PROMPT,
@@ -61,7 +62,7 @@ __all__ = [
 ]
 
 
-class App(UiMixin, RemoteOpenClawMixin):
+class App(UiMixin, RemoteOpenClawMixin, AboutMixin):
     def __init__(self, root):
         self.root = root
         root.title("ClawSlip  ·  小票蟹")
@@ -180,6 +181,8 @@ class App(UiMixin, RemoteOpenClawMixin):
         self.status.place_configure(width=422, height=60)
         self.remote_panel = tk.Frame(root, bg=CREAM)
         self.remote_controls()
+        self.about_panel = tk.Frame(root, bg=CREAM)
+        self.about_controls()
         self.device.bind("<<ComboboxSelected>>", self.select_device)
         self.device.bind("<KeyRelease>", self.select_device)
         root.protocol("WM_DELETE_WINDOW", self.hide)
@@ -409,6 +412,7 @@ class App(UiMixin, RemoteOpenClawMixin):
             self.start(service.connect, config["device"], config["protocol"])
         if openclaw.load_config() is not None:
             self.start_openclaw_node()
+        self.start_update_check(silent=True)
 
     def save_launch_at_login(self):
         desired = bool(self.launch_at_login.get())
@@ -520,7 +524,7 @@ class App(UiMixin, RemoteOpenClawMixin):
             self.report(f"系统托盘不可用，关闭窗口将退出。{exc}", True)
             return
         self.tray.update("未监听")
-        self.button(665, 16, 106, "后台运行", self.hide, WHITE, MUTED)
+        self.button(694, 16, 90, "后台运行", self.hide, WHITE, MUTED)
 
     def hide(self):
         if self.tray:
@@ -542,6 +546,9 @@ class App(UiMixin, RemoteOpenClawMixin):
         self.monitor = None
         if self.remote_timer:
             self.root.after_cancel(self.remote_timer)
+        if getattr(self, "update_timer", None):
+            self.root.after_cancel(self.update_timer)
+            self.update_timer = None
         if self.openclaw_node and not self.remote_task:
             self.openclaw_node.stop()
         self.openclaw_node = None

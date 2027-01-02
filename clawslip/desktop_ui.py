@@ -56,9 +56,9 @@ class UiMixin:
         root = self.root
         bar = tk.Frame(root, bg=WHITE)
         bar.place(x=0, y=0, width=950, height=67)
-        self.brand = logo(BRAND / "png/clawslip-horizontal.png", 148)
+        self.brand = logo(BRAND / "png/clawslip-horizontal.png", 140)
         mark = tk.Label(bar, image=self.brand, bg=WHITE, bd=0)
-        mark.place(x=30, rely=0.5, anchor="w")
+        mark.place(x=24, rely=0.5, anchor="w")
         for area in (bar, mark):
             area.bind("<ButtonPress-1>", self.drag)
         tk.Checkbutton(
@@ -79,13 +79,21 @@ class UiMixin:
             fg=MUTED,
             activebackground=WHITE,
             cursor="hand2",
-        ).place(x=208, y=18, height=30)
-        self.button(346, 16, 140, "复制安装提示词", self.copy_prompt, WHITE, MUTED)
+        ).place(x=178, y=18, height=30)
+        self.button(294, 16, 136, "复制安装提示词", self.copy_prompt, WHITE, MUTED)
         self.remote_button = self.button(
-            496, 16, 159, "远程 OpenClaw", self.show_remote
+            440, 16, 150, "远程 OpenClaw", self.show_remote
+        )
+        self.about_button = self.button(
+            600, 16, 84, "关于", self.show_about, LIGHT, INK
+        )
+        self.about_button.faces["#FFF0EB"] = (
+            self.rounded(84, 34, "#FFF0EB"),
+            self.rounded(84, 34, "#FFE0D5"),
+            "#C63928",
         )
         tk.Frame(root, bg="#E7EBF0").place(x=0, y=67, width=950, height=1)
-        tk.Frame(root, bg="#E7EBF0").place(x=795, y=22, width=1, height=22)
+        tk.Frame(root, bg="#E7EBF0").place(x=798, y=22, width=1, height=22)
         for x, symbol, action in [
             (813, "min", root.iconify),
             (874, "close", self.hide),

@@ -105,6 +105,8 @@ class RemoteOpenClawMixin:
         if self.remote_panel.winfo_manager():
             self.hide_remote()
             return
+        if hasattr(self, "about_panel") and self.about_panel.winfo_manager():
+            self.hide_about()
         self.remote_panel.place(x=490, y=68, width=460, height=592)
         self.remote_panel.lift()
         self.remote_code.focus_set()

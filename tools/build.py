@@ -16,6 +16,8 @@ assets = [
     "assets/brand/clawslip/web/favicon.ico",
     "assets/brand/youtiaostudio/youtiaostudio.png",
     "assets/fonts/wqy-microhei.ttc",
+    "docs/sponsor/alipay.png",
+    "docs/sponsor/wechat.png",
 ]
 out = Path("dist")
 version = json.loads(Path("integrations/openclaw/package.json").read_text())["version"]
