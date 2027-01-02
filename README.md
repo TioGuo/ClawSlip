@@ -115,4 +115,4 @@ python tools/build.py
 
 ## Orca monitoring scope
 
-Automatic monitoring follows primary local sessions, including both normal project workspaces and Bots main chats (`botHome: true`). Child worktrees, Bot-dispatched sub-task worktrees, and child or subagent panes are ignored. A completed or waiting session keeps monitoring active. The client labels a manual pause separately from a send failure that stops monitoring.
+Automatic monitoring follows primary local sessions, including both normal project workspaces and Bots main chats (`botHome: true`). Child worktrees, Bot-dispatched sub-task worktrees, and child or subagent panes are ignored. Turns manually interrupted in Orca (`interrupted: true` / `outcome: cancellation`) do not print a completion slip; failed turns print an error slip. A completed or waiting session keeps monitoring active. The client labels a manual pause separately from a send failure that stops monitoring.
