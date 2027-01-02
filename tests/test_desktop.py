@@ -3,6 +3,7 @@ import tempfile
 import tkinter as tk
 import unittest
 from concurrent.futures import Future
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from clawslip.desktop import OPENCLAW_NOTIFY_PROMPT, OPENCLAW_SETUP_CMD, App
@@ -324,3 +325,21 @@ class DesktopTests(unittest.TestCase):
         )
         self.assertEqual(app.about_button.cget("text"), "关于")
         self.assertIn("最新版本", app.update_status.cget("text"))
+
+    @patch("clawslip.desktop.discover", return_value={})
+    def test_title_bar_drag_moves_window_without_win32_modal_loop(self, _devices):
+        root = tk.Tk()
+        root.withdraw()
+        root.geometry("950x660+100+120")
+        root.update_idletasks()
+        app = App(root)
+        self.addCleanup(app.close)
+
+        start_x, start_y = root.winfo_x(), root.winfo_y()
+        with patch.object(root, "geometry", wraps=root.geometry) as set_geo:
+            app.start_drag(SimpleNamespace(x_root=start_x + 40, y_root=start_y + 20))
+            app.do_drag(SimpleNamespace(x_root=start_x + 110, y_root=start_y + 65))
+            set_geo.assert_called_once_with(f"+{start_x + 70}+{start_y + 45}")
+            app.end_drag()
+            app.do_drag(SimpleNamespace(x_root=start_x + 300, y_root=start_y + 300))
+            self.assertEqual(set_geo.call_count, 1)

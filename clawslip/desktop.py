@@ -1,8 +1,12 @@
 """Windows desktop client for printing, Orca monitoring and remote OpenClaw."""
 
+import faulthandler
 import sys
 import tkinter as tk
+import traceback
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
+from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog
 
@@ -556,10 +560,31 @@ class App(UiMixin, RemoteOpenClawMixin, AboutMixin):
         self.root.destroy()
 
 
+def _log_crash(exc_type, exc_value, exc_tb):
+    with suppress(OSError):
+        service.home().mkdir(parents=True, exist_ok=True)
+        path = service.home() / "desktop-crash.log"
+        stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        body = "".join(traceback.format_exception(exc_type, exc_value, exc_tb))
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(f"\n[{stamp}]\n{body}")
+
+
+def _install_crash_handlers(root):
+    sys.excepthook = _log_crash
+    root.report_callback_exception = _log_crash
+    with suppress(OSError, ValueError):
+        service.home().mkdir(parents=True, exist_ok=True)
+        fault_file = (service.home() / "desktop-fault.log").open("a", encoding="utf-8")
+        faulthandler.enable(file=fault_file, all_threads=True)
+        root._fault_file = fault_file
+
+
 if __name__ == "__main__":
     background = "--background" in sys.argv[1:]
     if not restore_existing(show=not background):
         window = tk.Tk()
+        _install_crash_handlers(window)
         if background:
             window.withdraw()
         client = App(window)

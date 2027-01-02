@@ -1,6 +1,7 @@
 """Shared Tk styling, window chrome, and rounded widget helpers."""
 
 import tkinter as tk
+from contextlib import suppress
 from tkinter import ttk
 
 import win32con as wc
@@ -60,7 +61,9 @@ class UiMixin:
         mark = tk.Label(bar, image=self.brand, bg=WHITE, bd=0)
         mark.place(x=24, rely=0.5, anchor="w")
         for area in (bar, mark):
-            area.bind("<ButtonPress-1>", self.drag)
+            area.bind("<ButtonPress-1>", self.start_drag)
+            area.bind("<B1-Motion>", self.do_drag)
+            area.bind("<ButtonRelease-1>", self.end_drag)
         tk.Checkbutton(
             bar,
             text="  开机自启",
@@ -150,35 +153,51 @@ class UiMixin:
         self.root.after_idle(self.fit_window)
 
     def fit_window(self):
-        hwnd = gui.GetParent(self.root.winfo_id())
-        style = gui.GetWindowLong(hwnd, wc.GWL_STYLE)
-        if style & wc.WS_CAPTION:
-            gui.SetWindowLong(
-                hwnd,
-                wc.GWL_STYLE,
-                style & ~(wc.WS_CAPTION | wc.WS_THICKFRAME | wc.WS_MAXIMIZEBOX),
-            )
-        if gui.GetClientRect(hwnd)[2:] != (950, 660) or style & wc.WS_CAPTION:
-            gui.SetWindowPos(
-                hwnd,
-                0,
-                0,
-                0,
-                950,
-                660,
-                wc.SWP_FRAMECHANGED
-                | wc.SWP_NOMOVE
-                | wc.SWP_NOZORDER
-                | wc.SWP_NOACTIVATE,
-            )
-        region = gui.CreateRoundRectRgn(0, 0, 951, 661, 28, 28)
-        gui.SetWindowRgn(hwnd, region, True)
+        with suppress(gui.error, tk.TclError):
+            hwnd = gui.GetParent(self.root.winfo_id())
+            if not hwnd:
+                return
+            style = gui.GetWindowLong(hwnd, wc.GWL_STYLE)
+            if style & wc.WS_CAPTION:
+                gui.SetWindowLong(
+                    hwnd,
+                    wc.GWL_STYLE,
+                    style & ~(wc.WS_CAPTION | wc.WS_THICKFRAME | wc.WS_MAXIMIZEBOX),
+                )
+            if gui.GetClientRect(hwnd)[2:] != (950, 660) or style & wc.WS_CAPTION:
+                gui.SetWindowPos(
+                    hwnd,
+                    0,
+                    0,
+                    0,
+                    950,
+                    660,
+                    wc.SWP_FRAMECHANGED
+                    | wc.SWP_NOMOVE
+                    | wc.SWP_NOZORDER
+                    | wc.SWP_NOACTIVATE,
+                )
+            region = gui.CreateRoundRectRgn(0, 0, 951, 661, 28, 28)
+            gui.SetWindowRgn(hwnd, region, True)
 
-    def drag(self, _event):
-        gui.ReleaseCapture()
-        gui.SendMessage(
-            gui.GetParent(self.root.winfo_id()), wc.WM_NCLBUTTONDOWN, wc.HTCAPTION, 0
+    def start_drag(self, event):
+        self._drag_offset = (
+            event.x_root - self.root.winfo_x(),
+            event.y_root - self.root.winfo_y(),
         )
+
+    def do_drag(self, event):
+        offset = getattr(self, "_drag_offset", None)
+        if offset is None:
+            return
+        x = event.x_root - offset[0]
+        y = event.y_root - offset[1]
+        self.root.geometry(f"+{x}+{y}")
+
+    def end_drag(self, _event=None):
+        self._drag_offset = None
+
+    drag = start_drag
 
     def section(self, y, title):
         tk.Frame(self.root, bg="#FF5648").place(x=34, y=y + 4, width=4, height=15)
